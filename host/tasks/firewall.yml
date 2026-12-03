@@ -1,0 +1,80 @@
+- ansible.builtin.apt:
+    name: ufw
+- ansible.builtin.lineinfile:
+    path: /etc/default/ufw
+    regexp: '^IPV6='
+    line: IPV6=yes
+- community.general.ufw:
+    rule: allow
+    interface_in: tailscale0
+    port: '22'
+    proto: tcp
+- community.general.ufw:
+    rule: allow
+    port: '41641'
+    proto: udp
+- name: Bloquear SSH nas interfaces restantes inclusive com regras antigas
+  community.general.ufw:
+    rule: deny
+    port: '22'
+    proto: tcp
+    insert: 2
+- community.general.ufw:
+    direction: incoming
+    policy: deny
+- community.general.ufw:
+    direction: outgoing
+    policy: allow
+- community.general.ufw:
+    state: enabled
+# Docker and Tailscale can accept traffic before UFW's filter chains. An independent
+# inet hook covers both locally originated and forwarded traffic on the private interface.
+- ansible.builtin.apt:
+    name: nftables
+- ansible.builtin.file:
+    path: /etc/hermes-infra
+    state: directory
+    owner: root
+    mode: '0700'
+- name: Restringir novas conexões para a tailnet sem interromper respostas SSH
+  ansible.builtin.copy:
+    dest: /etc/hermes-infra/tailnet-egress.nft
+    mode: '0644'
+    validate: /usr/sbin/nft -c -f %s
+    content: |
+      destroy table inet hermes_egress
+      table inet hermes_egress {
+        chain private_new {
+          ip daddr 100.100.100.100 meta l4proto { tcp, udp } th dport 53 return
+          ip6 daddr fd7a:115c:a1e0::53 meta l4proto { tcp, udp } th dport 53 return
+          counter reject with icmpx type admin-prohibited
+        }
+        chain outgoing {
+          type filter hook output priority -5; policy accept;
+          oifname "tailscale0" ct state new jump private_new
+        }
+        chain forwarded {
+          type filter hook forward priority -5; policy accept;
+          oifname "tailscale0" ct state new jump private_new
+        }
+      }
+  register: outbound_policy
+- ansible.builtin.copy:
+    dest: /etc/systemd/system/hermes-tailnet-egress.service
+    mode: '0644'
+    content: |
+      [Unit]
+      Description=Restringir conexões iniciadas pela VPS para a tailnet
+      Before=tailscaled.service docker.service
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/nft -f /etc/hermes-infra/tailnet-egress.nft
+      [Install]
+      WantedBy=multi-user.target
+  register: outbound_unit
+- ansible.builtin.systemd_service:
+    name: hermes-tailnet-egress.service
+    daemon_reload: "{{ outbound_unit.changed }}"
+    enabled: true
+    state: "{{ 'restarted' if outbound_policy.changed or outbound_unit.changed else 'started' }}"

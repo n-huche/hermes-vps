@@ -1,0 +1,10 @@
+[Unit]
+Description=Backup do Hermes a cada seis horas UTC
+
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:00:00 UTC
+Persistent=true
+Unit=hermes-backup.service
+
+[Install]
+WantedBy=timers.target

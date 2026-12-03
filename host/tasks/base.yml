@@ -1,0 +1,9 @@
+- name: Instalar utilitários do host
+  ansible.builtin.apt:
+    name: [sudo, ca-certificates, curl, openssh-server, python3, tzdata]
+    update_cache: true
+    cache_valid_time: 86400
+    state: present
+- name: Configurar horário UTC
+  community.general.timezone:
+    name: Etc/UTC

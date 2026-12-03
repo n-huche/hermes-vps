@@ -1,0 +1,22 @@
+- name: Preparar o acesso privado na máquina escolhida
+  hosts: primary
+  gather_facts: false
+  become: true
+  vars_files: [secrets.yml]
+  tasks:
+    - name: Verificar plataforma e instalar Python somente se necessário
+      ansible.builtin.raw: |
+        set -eu
+        . /etc/os-release
+        test "$ID/$VERSION_CODENAME/$(uname -m)" = debian/trixie/x86_64
+        test -d /run/systemd/system
+        if ! test -x /usr/bin/python3; then
+          apt-get update -qq && apt-get install -qy python3 && echo INSTALLED_PYTHON
+        fi
+      register: prereq
+      changed_when: "'INSTALLED_PYTHON' in prereq.stdout"
+    - ansible.builtin.import_tasks: tasks/base.yml
+    - ansible.builtin.import_tasks: tasks/ssh.yml
+      vars:
+        private_verified: false
+    - ansible.builtin.import_tasks: tasks/tailscale.yml

@@ -1,0 +1,13 @@
+services:
+  hermes:
+    image: nousresearch/hermes-agent:latest
+    container_name: hermes
+    command: ["gateway", "run"]
+    restart: unless-stopped
+    volumes:
+      - /srv/hermes/data:/opt/data
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

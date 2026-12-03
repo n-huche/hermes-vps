@@ -1,0 +1,42 @@
+- name: Criar usuário de administração
+  ansible.builtin.user:
+    name: admin
+    shell: /bin/bash
+    create_home: true
+- name: Instalar chave do operador
+  ansible.posix.authorized_key:
+    user: admin
+    key: "{{ lookup('ansible.builtin.file', admin_public_key) }}"
+- name: Configurar sudo para Ansible
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/80-hermes-admin
+    content: "admin ALL=(ALL:ALL) NOPASSWD: ALL\n"
+    mode: '0440'
+    validate: /usr/sbin/visudo -cf %s
+- name: Restringir autenticação após confirmar acesso privado
+  when: private_verified | bool
+  block:
+    - ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/00-hermes.conf
+        content: |
+          PermitRootLogin no
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PubkeyAuthentication yes
+          AllowUsers admin
+        mode: '0644'
+        validate: /usr/sbin/sshd -t -f %s
+      register: ssh_policy
+    - name: Verificar configuração efetiva
+      ansible.builtin.shell: |
+        set -eu
+        /usr/sbin/sshd -t
+        cfg=$(/usr/sbin/sshd -T)
+        for item in 'permitrootlogin no' 'passwordauthentication no' 'kbdinteractiveauthentication no' 'pubkeyauthentication yes' 'allowusers admin'; do
+          echo "$cfg" | grep -Fxq "$item"
+        done
+      changed_when: false
+    - ansible.builtin.systemd_service:
+        name: ssh
+        state: reloaded
+      when: ssh_policy.changed

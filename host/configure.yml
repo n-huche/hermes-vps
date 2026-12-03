@@ -1,0 +1,29 @@
+- name: Convergir Debian pela conexão privada verificada
+  hosts: primary
+  become: true
+  gather_facts: true
+  vars_files: [secrets.yml]
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - ansible_facts.distribution == 'Debian'
+          - ansible_facts.distribution_major_version == '13'
+          - ansible_facts.architecture == 'x86_64'
+    - ansible.builtin.command: tailscale ip -4
+      register: private_ip
+      changed_when: false
+    - ansible.builtin.command: printenv SSH_CONNECTION
+      become: false
+      changed_when: false
+      register: ssh_session
+    - name: Validar que esta sessão chegou pelo IP Tailscale antes do hardening
+      ansible.builtin.assert:
+        that: ssh_session.stdout.split()[2] == private_ip.stdout
+    - ansible.builtin.import_tasks: tasks/base.yml
+    - ansible.builtin.import_tasks: tasks/ssh.yml
+      vars:
+        private_verified: true
+    - ansible.builtin.import_tasks: tasks/tailscale.yml
+    - ansible.builtin.import_tasks: tasks/firewall.yml
+    - ansible.builtin.import_tasks: tasks/docker.yml
+    - ansible.builtin.import_tasks: tasks/backup.yml

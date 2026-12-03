@@ -1,0 +1,45 @@
+# Aceitação operacional em 3 de dezembro de 2026
+
+## Produção e recuperação
+
+- Debian 13 amd64, 2 vCPUs e 3.921 MiB de RAM. A identidade SSH registrada no Mac coincidiu nos dois endereços apresentados pelo painel autenticado do provedor. O operador aprovou essa conferência cruzada. O host retornou a mesma ED25519 no primeiro login. A chave administrativa nova tem passphrase no Chaves. O SSH por chave funcionou também sem o ssh-agent.
+- O corte passou de Hermes nativo 0.23.3 no Mac para a imagem estável 0.23.6. O digest usado foi `sha256:0baca7f8fc79c3cac0b06d3537e8d2e98b5ee1283f2d7d73a763d42cabfa579b`. O serviço local foi parado após verificar ausência de atividade. O launchd foi desabilitado, o plist foi preservado e os processos locais do gateway e do bridge terminaram antes do backup final.
+- O restore final usou o ID exato do objeto produzido após a parada. Foram encontrados 4.218 arquivos portáveis e 65 exclusões nativas. As comparações incluíram 5 personalidades, 17 arquivos de memória, 1.681 de skills, 5 configurações, 5 arquivos de ambiente, 1 de autenticação, 20 arquivos de cron e 861 de WhatsApp. As tabelas de sessões somaram 3 sessões e 558 mensagens. As configurações incluem o perfil padrão e quatro perfis adicionais.
+- O catálogo autenticado do provedor respondeu HTTP 200 e incluiu o modelo configurado. O gateway respondeu a uma mensagem interna pelo modelo em 5,74 s. Os endpoints de modelos e ferramentas retornaram HTTP 200. O WhatsApp e a API local reportaram conexão ativa. Os testes não acionaram tarefas de produção nem enviaram mensagens de prova a contatos.
+- O MCP do Canva conectou no perfil principal. No segundo perfil que o declara, o teste nativo retornou código 1 por faltar OAuth em cache. A comparação com a origem confirmou que o token desse perfil já estava ausente no Mac. A autenticação do perfil principal permanece separada.
+- Container reiniciado e reconectado em 38,82 s. VPS reiniciada e gateway, WhatsApp e dados disponíveis pelo acesso privado em 212,16 s. O teste comparou a personalidade e a contagem de mensagens. Uma janela adicional temporária do timer produziu um backup periódico durante o teste de reboot. O agendamento original foi restabelecido. O journal também registrou sucesso no horário ordinário das 18h UTC.
+- Um novo download e importação nativa do objeto periódico em volume temporário isolado recuperou 4.559 arquivos, 4 sessões e 561 mensagens. A instalação de origem no Mac não participou dessa recuperação. O manifesto nativo classifica quais entradas são deliberadamente descartadas.
+
+## Segurança e operação
+
+- SSH público testado em IPv4 e IPv6. SSH privado funcional, root e senha desabilitados no sshd, UFW ativo nos dois protocolos. O container de produção tem somente o bind mount de dados, sem publicação de portas. O writer foi instalado com proprietário root e modo 0600.
+- Tailscale OAuth emitiu chave de uso único. O cadastro, a renomeação e a remoção por ID foram exercitados com nó temporário dedicado. O conjunto dos demais dispositivos foi comparado antes e depois. Em produção há um único nó do projeto, com tag e MagicDNS verificados.
+- A VPS alcançava um listener privado de prova no Mac antes da correção de saída. Depois, IPv4 falhou no host e no container. O host também rejeitou IPv6. O container não tinha rota IPv6. A regra nftables cobre as duas famílias e o SSH administrativo seguiu operacional.
+- Upload condicional, HEAD, download, SHA-256 do ciphertext, descriptografia age e CRC do ZIP passaram. Uma identidade age incorreta e um ZIP com CRC inválido foram rejeitados. Com o lock ocupado, o backup retornou erro e preservou o marcador anterior. O serviço seguinte concluiu com sucesso.
+- O reader recebeu AccessDenied ao criar um objeto de teste. O writer recebeu ObjectLockedByBucketPolicy ao tentar sobrescrever e excluir outro objeto de prova. O operador confirmou no painel lock e lifecycle de 30 dias para o prefixo. O writer não tem acesso administrativo para ler o lifecycle.
+- Os nove comandos Make foram exercitados pelo Mac. O teste de secrets abriu o Vault com editor sem alterações e comparou seus bytes. A reaplicação convergida preservou o ID Tailscale e o container. As unidades systemd passaram no verificador do Debian.
+
+## Medições
+
+| Amostra | ZIP (bytes) | Objeto age (bytes) | Geração do ZIP | Upload |
+|---|---:|---:|---:|---:|
+| Primeiro backup do Mac | 81.454.802 | 81.476.333 | 5,66 s | 9,29 s |
+| Mac após fencing | 81.565.358 | 81.586.921 | 5,14 s | 10,30 s |
+| Primeiro manual da VPS isolada | 72.402.957 | 72.422.280 | 11 s | 7,49 s |
+| Periódico recuperado após reboot | 90.365.075 | 90.388.782 | — | 7,08 s |
+
+O download do objeto do corte levou 4,72 s. A operação de restore, ativação e backup posterior levou 102,37 s. O download da prova periódica levou 4,79 s. O tempo total de configuração da máquina não foi cronometrado continuamente.
+
+A VPS tinha cerca de 68 GiB livres após a implantação. Em uma amostra posterior o volume ocupava 294 MiB. O container de produção utilizou 772 MiB e 121% de um núcleo em uma medição instantânea. O serviço do backup das 18h registrou 3,58 s de CPU e pico de 162,2 MiB em seu próprio cgroup.
+
+A amostra periódica projetada para 120 objetos soma 10,85 GB decimais. Com toda a franquia Standard de 10 GB-mês disponível e os arredondamentos da tabela, a estimativa de armazenamento é cerca de US$ 0,02/mês. Backups extras, outros buckets e crescimento dos dados alteram o resultado. [Preços do R2](https://developers.cloudflare.com/r2/pricing/)
+
+## Limites e decisões
+
+A migração entre versões e a restauração em produção foram reais. Uma atualização posterior para um novo digest do canal estável e uma troca entre duas VPS de produção completas continuam sem ensaio de ponta a ponta. O nó de teste validou as operações da API de dispositivos. A cópia independente das chaves de recuperação fora do Mac depende do operador.
+
+O Make mantém nove comandos. O controlador Python mantém senha, seleção de ID, confirmação, lock e SSH no Mac. O script remoto concentra as operações que precisam de exclusão mútua. O código de armazenamento é comum ao Mac e ao Debian. O verificador compara o ZIP nativo dentro da imagem selecionada. O filtro adicional do host atende ao resultado do teste de acesso reverso. O único container permanente é o Hermes.
+
+No ensaio de falha pré-update, uma cópia do script rodou em Debian isolado com respostas controladas de Docker e systemd. A falha do backup preservou a imagem original e impediu a parada. O caminho de sucesso exigiu a sequência backup, parada, ativação e backup posterior. A última reaplicação real do host e do Compose reportou changed=0 em ambos os playbooks.
+
+O índice de publicação foi comparado com as credenciais reais de infraestrutura e da aplicação, a senha inicial e o material privado do operador. O Gitleaks examinou uma cópia exata do índice. A verificação do Vault incluiu cabeçalho, corpo cifrado e conferência dos seis valores após decifrar em memória no controlador.

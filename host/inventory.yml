@@ -1,0 +1,14 @@
+all:
+  vars:
+    tailscale_tailnet: '-'
+    tailscale_tag: tag:hermes
+    tailscale_hostname: hermes
+    r2_endpoint: https://7b20a7f134c52da76ece000ab15f494a.r2.cloudflarestorage.com
+    r2_bucket: hermes-backup
+    r2_region: auto
+    r2_prefix: backups/hermes/
+    hermes_data_dir: /srv/hermes/data
+  hosts:
+    primary:
+      ansible_host: hermes
+      ansible_user: admin

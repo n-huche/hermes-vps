@@ -1,0 +1,87 @@
+- name: Instalar chave oficial do repositório Tailscale
+  ansible.builtin.get_url:
+    url: https://pkgs.tailscale.com/stable/debian/trixie.noarmor.gpg
+    dest: /usr/share/keyrings/tailscale-archive-keyring.gpg
+    mode: '0644'
+- name: Configurar repositório assinado em formato deb822
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/tailscale.sources
+    mode: '0644'
+    content: |
+      Types: deb
+      URIs: https://pkgs.tailscale.com/stable/debian
+      Suites: trixie
+      Components: main
+      Architectures: amd64
+      Signed-By: /usr/share/keyrings/tailscale-archive-keyring.gpg
+  register: source
+- ansible.builtin.apt:
+    update_cache: true
+  when: source.changed
+- ansible.builtin.apt:
+    name: tailscale
+- ansible.builtin.systemd_service:
+    name: tailscaled
+    state: started
+    enabled: true
+- ansible.builtin.command: tailscale status --json
+  changed_when: false
+  failed_when: ts_state.rc not in [0, 1]
+  register: ts_state
+  no_log: true
+- name: Inscrever máquina sem identidade ativa
+  when: (ts_state.stdout | from_json).BackendState != 'Running'
+  block:
+    - ansible.builtin.assert:
+        that: (ts_state.stdout | from_json).BackendState == 'NeedsLogin'
+    - name: Obter OAuth no Mac
+      delegate_to: localhost
+      become: false
+      ansible.builtin.uri:
+        url: https://api.tailscale.com/api/v2/oauth/token
+        method: POST
+        body_format: form-urlencoded
+        body:
+          grant_type: client_credentials
+          client_id: "{{ TS_OAUTH_CLIENT_ID }}"
+          client_secret: "{{ TS_OAUTH_CLIENT_SECRET }}"
+      register: ts_oauth
+      no_log: true
+    - name: Emitir chave com validade de cinco minutos
+      delegate_to: localhost
+      become: false
+      ansible.builtin.uri:
+        url: "https://api.tailscale.com/api/v2/tailnet/{{ tailscale_tailnet }}/keys"
+        method: POST
+        headers:
+          Authorization: "Bearer {{ ts_oauth.json.access_token }}"
+        body_format: json
+        body:
+          expirySeconds: 300
+          capabilities:
+            devices:
+              create:
+                reusable: false
+                ephemeral: false
+                preauthorized: true
+                tags: ["{{ tailscale_tag }}"]
+      register: ts_auth
+      no_log: true
+    - ansible.builtin.command: cat /etc/machine-id
+      register: machine
+      changed_when: false
+    - ansible.builtin.copy:
+        dest: /run/hermes-enroll.key
+        content: "{{ ts_auth.json.key }}"
+        mode: '0600'
+      no_log: true
+      diff: false
+    - name: Registrar candidato sem Tailscale SSH
+      ansible.builtin.command:
+        argv: [tailscale, up, --ssh=false, "--hostname={{ tailscale_hostname }}-{{ machine.stdout[:10] }}", --auth-key=file:/run/hermes-enroll.key]
+      no_log: true
+      changed_when: true
+  always:
+    - ansible.builtin.file:
+        path: /run/hermes-enroll.key
+        state: absent

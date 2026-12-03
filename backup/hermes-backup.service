@@ -1,0 +1,12 @@
+[Unit]
+Description=Backup nativo criptografado do Hermes
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+UMask=0077
+EnvironmentFile=/etc/hermes-infra/r2.env
+ExecStart=/usr/local/bin/hermes-backup
+TimeoutStartSec=2h

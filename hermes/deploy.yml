@@ -1,0 +1,25 @@
+- name: Preparar diretórios e Compose na máquina privada
+  hosts: primary
+  become: true
+  gather_facts: false
+  tasks:
+    - ansible.builtin.assert:
+        that: hermes_data_dir == '/srv/hermes/data'
+    - ansible.builtin.file:
+        path: /srv/hermes
+        state: directory
+        mode: '0755'
+    - ansible.builtin.stat:
+        path: "{{ hermes_data_dir }}"
+      register: volume
+    - ansible.builtin.file:
+        path: "{{ hermes_data_dir }}"
+        state: directory
+        owner: '10000'
+        group: '10000'
+        mode: '0700'
+      when: not volume.stat.exists
+    - ansible.builtin.copy:
+        src: compose.yml
+        dest: /srv/hermes/compose.yml
+        mode: '0644'

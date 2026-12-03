@@ -1,0 +1,59 @@
+- ansible.builtin.apt:
+    name: [awscli, unzip, util-linux]
+- name: Obter age com suporte a recipient pós-quântico
+  ansible.builtin.get_url:
+    url: https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz
+    checksum: sha256:63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd
+    dest: /var/cache/age-v1.4.0-linux-amd64.tar.gz
+    mode: '0644'
+- ansible.builtin.unarchive:
+    src: /var/cache/age-v1.4.0-linux-amd64.tar.gz
+    remote_src: true
+    dest: /usr/local/bin
+    include: [age/age]
+    extra_opts: [--strip-components=1]
+- ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0700'
+    owner: root
+  loop: [/etc/hermes-infra, /usr/local/lib/hermes-infra, /var/lib/hermes-infra, /var/tmp/hermes-infra]
+- name: Verificar caracteres das credenciais para EnvironmentFile
+  ansible.builtin.assert:
+    that:
+      - R2_WRITER_ACCESS_KEY_ID is match('^[a-zA-Z0-9]+$')
+      - R2_WRITER_SECRET_ACCESS_KEY is match('^[a-zA-Z0-9/+=]+$')
+  no_log: true
+- ansible.builtin.copy:
+    dest: /etc/hermes-infra/r2.env
+    content: |
+      AWS_ACCESS_KEY_ID={{ R2_WRITER_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY={{ R2_WRITER_SECRET_ACCESS_KEY }}
+    mode: '0600'
+  no_log: true
+  diff: false
+- ansible.builtin.copy:
+    dest: /etc/hermes-infra/backup.conf
+    content: |
+      R2_ENDPOINT={{ r2_endpoint }}
+      R2_BUCKET={{ r2_bucket }}
+      R2_REGION={{ r2_region }}
+      R2_PREFIX={{ r2_prefix }}
+    mode: '0600'
+- name: Instalar artefatos
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {src: backup/recipient.pub, dest: /etc/hermes-infra/recipient.pub, mode: '0644'}
+    - {src: backup/backup.sh, dest: /usr/local/bin/hermes-backup, mode: '0700'}
+    - {src: backup/verify.py, dest: /usr/local/lib/hermes-infra/verify.py, mode: '0644'}
+    - {src: backup/store.py, dest: /usr/local/lib/hermes-infra/store.py, mode: '0600'}
+    - {src: host/runtime.sh, dest: /usr/local/lib/hermes-infra/runtime, mode: '0700'}
+    - {src: backup/hermes-backup.service, dest: /etc/systemd/system/hermes-backup.service, mode: '0644'}
+    - {src: backup/hermes-backup.timer, dest: /etc/systemd/system/hermes-backup.timer, mode: '0644'}
+  register: installed
+- ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: installed.changed
