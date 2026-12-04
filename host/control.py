@@ -6,6 +6,7 @@ import getpass
 import ipaddress
 import json
 import os
+import plistlib
 import re
 import shlex
 import subprocess
@@ -376,6 +377,63 @@ def primary_nodes(rows):
     return [d for d in rows if d["name"].split(".")[0] == NAME]
 
 
+DESKTOP_LABEL = "ai.hermes.vps-desktop"
+DESKTOP_PLIST = Path.home() / "Library/LaunchAgents" / (DESKTOP_LABEL + ".plist")
+
+
+def connect_desktop(b):
+    fqdn = name(verify(b)["DNSName"].rstrip("."))
+    if fqdn.split(".")[0] != NAME:
+        raise ValueError("O Desktop requer o nome de produção verificado")
+    # Confirm the same pinned host answers on MagicDNS, even when TARGET was an ID.
+    primary = dict(b, host=fqdn)
+    verify(primary)
+    run(ssh(primary, "sudo", "test", "-f", "/var/lib/hermes-infra/active"))
+    run(ssh(primary, "sudo", "test", "!", "-f", "/var/lib/hermes-infra/inhibit"))
+    status = json.loads(output(ssh(
+        primary, "curl", "-fsS", "--retry", "10", "--retry-delay", "1",
+        "--retry-connrefused", "--max-time", "8", "http://127.0.0.1:9119/api/status"
+    )))
+    if status.get("auth_required") is not True or "basic" not in status.get("auth_providers", []):
+        raise ValueError("O backend do Desktop precisa do login por senha ativo")
+    target_args = ssh(primary)
+    args = ["/usr/bin/ssh", "-F", "/dev/null", "-NT",
+            "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=10",
+            "-o", "ServerAliveCountMax=3", "-L", "127.0.0.1:19119:127.0.0.1:9119",
+            *target_args[1:]]
+    job = dict(Label=DESKTOP_LABEL, ProgramArguments=args, RunAtLoad=True,
+               KeepAlive=True, ThrottleInterval=5)
+    domain = "gui/" + str(os.getuid())
+    service = domain + "/" + DESKTOP_LABEL
+    loaded = subprocess.run(["launchctl", "print", service], capture_output=True).returncode == 0
+    if not DESKTOP_PLIST.exists() or plistlib.loads(DESKTOP_PLIST.read_bytes()) != job:
+        if loaded:
+            run(["launchctl", "bootout", service])
+            loaded = False
+        DESKTOP_PLIST.parent.mkdir(exist_ok=True, parents=True)
+        atomic(DESKTOP_PLIST, plistlib.dumps(job).decode())
+    if not loaded:
+        run(["launchctl", "bootstrap", domain, DESKTOP_PLIST])
+    for _ in range(30):
+        try:
+            pid = re.search(r"^\s*pid = (\d+)$", output(["launchctl", "print", service]), re.M)
+            if not pid or subprocess.run([
+                "/usr/sbin/lsof", "-a", "-p", pid[1], "-iTCP@127.0.0.1:19119",
+                "-sTCP:LISTEN", "-Fp"
+            ], capture_output=True).returncode:
+                time.sleep(1)
+                continue
+            with urllib.request.urlopen("http://127.0.0.1:19119/api/status", timeout=2) as r:
+                status = json.load(r)
+                if status.get("auth_required") is True and "basic" in status.get("auth_providers", []):
+                    print("Túnel privado do Desktop disponível em 127.0.0.1:19119")
+                    return
+        except (OSError, ValueError):
+            pass
+        time.sleep(1)
+    raise ValueError("O túnel do Desktop não respondeu")
+
+
 def activate(b):
     # Explicit operator fencing covers the Mac, disconnected machines and external restarts.
     requested = os.environ.get("ACTIVATE")
@@ -427,6 +485,8 @@ def activate(b):
         raise ValueError("MagicDNS pendente; repita pelo ID privado")
     atomic(binding_path(b["id"]), json.dumps(updated))
     remote(updated, "activate")
+    if DESKTOP_PLIST.exists():
+        connect_desktop(updated)
     if old:
         binding_path(identity(old[0])).unlink(missing_ok=True)
 
@@ -551,6 +611,8 @@ def operate(op, b):
         remote(b, "manual")
     elif op == "status":
         remote(b, "status")
+    elif op == "desktop":
+        connect_desktop(b)
     elif op == "hermes":
         args = shlex.split(os.environ.get("ARGS", ""))
         run(ssh(b, "sudo", "-n", RUNTIME, "cli", *args, tty=sys.stdin.isatty()))
@@ -596,7 +658,7 @@ if __name__ == "__main__":
     try:
         op = sys.argv[1]
         with contextlib.ExitStack() as stack:
-            if op in ("secrets", "apply", "restore", "backup", "hermes"):
+            if op in ("secrets", "apply", "restore", "backup", "hermes", "desktop"):
                 lock = stack.enter_context((LOCAL / "operation.lock").open("a"))
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             if (

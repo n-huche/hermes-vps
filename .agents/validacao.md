@@ -38,8 +38,14 @@ A amostra periódica projetada para 120 objetos soma 10,85 GB decimais. Com toda
 
 A migração entre versões e a restauração em produção foram reais. Uma atualização posterior para um novo digest do canal estável e uma troca entre duas VPS de produção completas continuam sem ensaio de ponta a ponta. O nó de teste validou as operações da API de dispositivos. A cópia independente das chaves de recuperação fora do Mac depende do operador.
 
-O Make mantém nove comandos. O controlador Python mantém senha, seleção de ID, confirmação, lock e SSH no Mac. O script remoto concentra as operações que precisam de exclusão mútua. O código de armazenamento é comum ao Mac e ao Debian. O verificador compara o ZIP nativo dentro da imagem selecionada. O filtro adicional do host atende ao resultado do teste de acesso reverso. O único container permanente é o Hermes.
+O controlador Python mantém senha, seleção de ID, confirmação, lock e SSH no Mac. O script remoto concentra as operações que precisam de exclusão mútua. O código de armazenamento é comum ao Mac e ao Debian. O verificador compara o ZIP nativo dentro da imagem selecionada. O filtro adicional do host atende ao resultado do teste de acesso reverso. O único container permanente é o Hermes.
 
 No ensaio de falha pré-update, uma cópia do script rodou em Debian isolado com respostas controladas de Docker e systemd. A falha do backup preservou a imagem original e impediu a parada. O caminho de sucesso exigiu a sequência backup, parada, ativação e backup posterior. A última reaplicação real do host e do Compose reportou changed=0 em ambos os playbooks.
 
 O índice de publicação foi comparado com as credenciais reais de infraestrutura e da aplicação, a senha inicial e o material privado do operador. O Gitleaks examinou uma cópia exata do índice. A verificação do Vault incluiu cabeçalho, corpo cifrado e conferência dos seis valores após decifrar em memória no controlador.
+
+## Hermes Desktop remoto
+
+O cliente em Aplicativos autenticou no backend de produção pelo túnel SSH. Após remover o runtime, os comandos e o LaunchAgent do gateway local, a primeira reabertura tentou instalar um runtime ao consultar o perfil padrão do dispositivo. Direcionar esse perfil explicitamente ao backend remoto corrigiu o comportamento. A abertura seguinte carregou o chat e manteve somente os dados do cliente no Mac.
+
+O túnel voltou após reinício pelo launchd. A porta 9119 da VPS só respondeu por loopback no teste a partir do Mac. Um backup posterior à habilitação foi baixado do R2 e descriptografado para conferir os parâmetros de autenticação persistentes. Em simulação com dois IDs de nó, o controlador recarregou o túnel com a nova chave de host fixada pelo ID e preservou a URL do Desktop. A reaplicação para o mesmo ID manteve o túnel ativo. A substituição por uma segunda VPS real continua sem ensaio de ponta a ponta.

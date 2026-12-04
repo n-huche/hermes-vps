@@ -20,6 +20,9 @@
         mode: '0700'
       when: not volume.stat.exists
     - ansible.builtin.copy:
-        src: compose.yml
-        dest: /srv/hermes/compose.yml
+        src: "{{ item }}"
+        dest: "/srv/hermes/{{ item }}"
         mode: '0644'
+      loop:
+        - compose.yml
+        - desktop.yml

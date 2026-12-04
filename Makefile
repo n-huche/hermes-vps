@@ -1,8 +1,8 @@
 .DEFAULT_GOAL := help
 .NOTPARALLEL:
-.PHONY: help setup apply secrets backup restore hermes status logs ssh
+.PHONY: help setup apply secrets backup restore hermes status logs ssh desktop
 help:
-	@echo 'setup  apply  secrets  backup  restore  hermes  status  logs  ssh'
+	@echo 'setup  apply  secrets  backup  restore  hermes  status  logs  ssh  desktop'
 
 # Export literal values, including text that looks like a shell or Make expression.
 params := SOURCE HOST TARGET RESTORE BACKUP ARGS ACTIVATE FENCED REPLACE_ID REPLACE_DATA DRAIN_ID FOLLOW SERVICE SSH_KEY AGE_KEY
@@ -20,5 +20,5 @@ setup:
 	@.venv/bin/python -m pip install --disable-pip-version-check -q -r requirements.txt
 	@tailscale status --json | .venv/bin/python -c 'import json,sys; sys.exit(json.load(sys.stdin)["BackendState"] != "Running")'
 
-apply secrets backup restore hermes status logs ssh:
+apply secrets backup restore hermes status logs ssh desktop:
 	@.venv/bin/python host/control.py $@

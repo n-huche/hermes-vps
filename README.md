@@ -15,6 +15,7 @@ O Mac administra uma VPS Debian 13 amd64 dedicada ao Hermes Agent. O gateway usa
 | `make status` | Mostra identidade, versão, saúde do gateway, timer, último backup, idade e disco. Ausência de backup ou idade superior a 12 h gera falha. |
 | `make logs` | Mostra as últimas 60 linhas do container. Use `FOLLOW=1` para acompanhar ou `SERVICE=backup` para o journal de backup. Trate logs nativos como dados privados. |
 | `make ssh` | Abre uma sessão administrativa privada. |
+| `make desktop` | Instala ou verifica o túnel do Hermes Desktop neste Mac, usando a chave SSH do nó de produção. |
 
 O timer dispara às 00h, 06h, 12h e 18h UTC. `Persistent=true` recupera um disparo perdido. Para guardar mudanças importantes antes da próxima janela, execute `make backup`.
 
@@ -60,7 +61,18 @@ Esse caminho para o gateway antigo, desabilita seu reinício e timer, confirma o
 - Na atualização normal, execute `make apply` e `make status`. Uma falha no backup pré-update impede a troca de container. Se a nova imagem falhar após migrar os dados, use o último objeto confirmado para recuperação controlada. O projeto mantém o bind mount e o operador decide uma eventual recuperação com versão intermediária.
 - Para começar sem backup, use `make apply HOST=IP USER=root`, `make hermes ARGS="setup"` e `make apply`. A conclusão do assistente autoriza a primeira ativação em uma tailnet sem outro nó do projeto.
 - Para migrar uma instalação nativa Git no Mac, `make backup SOURCE=mac` usa o exportador oficial e o mesmo código de publicação do host. Para o corte definitivo, pare o gateway de origem, impeça o reinício automático, confirme a parada de seus processos e faça um último backup. Passe a chave exata desse objeto ao restore.
-- O gateway original deste Mac foi parado e desabilitado com autorização do operador. O plist e seus dados continuam no lugar. Para uma reversão futura, primeiro pare a VPS e impeça o reinício do gateway e das automações. Só depois habilite o serviço local com `launchctl enable gui/$(id -u)/ai.hermes.gateway` e `hermes gateway start`. O estado do Mac corresponde ao momento do corte.
+- O agente, os comandos locais e o serviço de gateway deste Mac foram movidos para a Lixeira após o corte. O aplicativo Hermes Desktop fica em `/Applications/Hermes Desktop.app`. Ele usa `~/.hermes` para suas preferências, registros de conexão e logs.
+
+## Hermes Desktop
+
+Abra o Tailscale e o Hermes Desktop no Mac. A conexão principal **Hermes VPS** usa `http://127.0.0.1:19119`. O launchd abre um túnel SSH até o nome de produção no MagicDNS e o restabelece após desconexões. O Docker publica o backend apenas no loopback da VPS. A senha de login do usuário `admin` fica no Chaves do Mac, no item `hermes-vps-desktop`.
+
+Ao substituir a VPS, restaure um backup feito com o Desktop habilitado e conclua a ativação pelo Make neste Mac. O corte verifica a identidade SSH da candidata e a resolução do nome de produção. Depois de ativar e confirmar o backup, ele atualiza o túnel já instalado com o ID da nova máquina. A URL salva no Desktop continua válida. Em outro Mac que também use o Desktop, execute `make desktop` após verificar o vínculo da nova VPS nesse Mac.
+
+Para preparar um cliente novo, execute `make desktop`, selecione **Remote gateway**, informe a URL acima e faça login. Use a mesma conexão remota para o perfil padrão nas preferências de gateway por perfil. Isso também direciona as consultas do Desktop ao perfil padrão para a VPS e impede que esta versão tente instalar um agente ao consultar o dispositivo local.
+
+O backend é habilitado na ativação quando a linha `HERMES_DASHBOARD=1` está no arquivo `.env` do agente. O backup nativo inclui esse arquivo com os parâmetros do provedor de login `basic`, o hash da senha e o segredo de assinatura persistente. Em uma instalação nova, configure esses valores antes de aplicar. [Documentação do Hermes Desktop](https://hermes-agent.nousresearch.com/docs/user-guide/desktop)
+
 
 ## Diagnóstico e manutenção
 
