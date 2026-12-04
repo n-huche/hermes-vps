@@ -35,7 +35,10 @@ if ! "${admin[@]}" backup --output /export/state.zip >/dev/null 2>&1; then
     echo 'Backup nativo falhou; nenhum upload realizado.' >&2; exit 1
 fi
 echo "Exportação nativa em ${SECONDS}s"
-python3 /usr/local/lib/hermes-infra/store.py upload "$work/export/state.zip" /etc/hermes-infra/recipient.pub "$version" "$image" "$(cut -c1-12 /etc/machine-id)" "$purpose" >"$work/confirmed.json"
+# The exporter has exited. Encrypt a regular, single-link ZIP in root's staging area.
+mv -T -- "$work/export/state.zip" "$work/state.zip"
+[[ ! -L "$work/state.zip" && -f "$work/state.zip" && $(stat -c %h "$work/state.zip") == 1 ]]
+python3 /usr/local/lib/hermes-infra/store.py upload "$work/state.zip" /etc/hermes-infra/recipient.pub "$version" "$image" "$(cut -c1-12 /etc/machine-id)" "$purpose" >"$work/confirmed.json"
 install -m 600 "$work/confirmed.json" "$state/last.json.new"
 mv -T "$state/last.json.new" "$state/last.json"
 cat "$state/last.json"

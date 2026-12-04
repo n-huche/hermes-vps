@@ -56,7 +56,9 @@ stop_agent() {
 start_agent() {
     test -s "$data/config.yaml" && test ! -f "$state/restore-pending" || return 1
     test "$(docker image inspect -f '{{.Id}}' "$tag")" = "$image"
-    if grep -qx 'HERMES_DASHBOARD=1' "$data/.env" 2>/dev/null; then
+    if [[ -f "$data/.env" && ! -L "$data/.env" ]] &&
+        timeout 5s setpriv --reuid=10000 --regid=10000 --clear-groups \
+            grep -Fxqm1 'HERMES_DASHBOARD=1' "$data/.env"; then
         compose+=(-f /srv/hermes/desktop.yml)
     fi
     if ! "${compose[@]}" up -d --pull never; then

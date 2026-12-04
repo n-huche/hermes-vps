@@ -79,6 +79,8 @@ def transfer(request, audit, node, ask, send, receive):
     audit.execute("CREATE TABLE IF NOT EXISTS arquivos (id TEXT PRIMARY KEY, no TEXT, caminho TEXT, sha TEXT, dev INTEGER, ino INTEGER)")
     rid, action = request["id"], request["acao"]
     if action == "editar-arquivo-mac":
+        if not isinstance(request.get("leitura"), str):
+            return "ID de leitura inválido", {}
         row = audit.execute("SELECT caminho,sha,dev,ino FROM arquivos WHERE id=? AND no=?",
                             (request.get("leitura"), node)).fetchone()
         if not row:
@@ -102,14 +104,30 @@ def transfer(request, audit, node, ask, send, receive):
 
     with tempfile.TemporaryDirectory(prefix="hermes-arquivo-") as temp:
         work = Path(temp)
+        size = request.get("bytes")
+        if action != "ler-arquivo-mac":
+            if type(size) is not int or size < 0:
+                return "proposta indisponível; faça novo pedido", {}
+            if size >= shutil.disk_usage(work).free:
+                return "espaço insuficiente para revisar a proposta", {}
+            if not ask(f"Receber a proposta do Hermes para revisão?\n\n{path}\n{size:,} bytes"):
+                return "recusado ou expirado", {}
         original = None
         if action != "criar-arquivo-mac":
             original = work / "Original"
             with regular(path) as (stream, st):
                 if action == "ler-arquivo-mac" and not ask(f"Enviar este arquivo ao Hermes na VPS?\n\n{path}\n{st.st_size:,} bytes"):
                     return "recusado ou expirado", {}
+                if st.st_size >= shutil.disk_usage(work).free:
+                    return "espaço insuficiente para copiar o original", {}
                 with original.open("wb") as out:
-                    shutil.copyfileobj(stream, out)
+                    remaining = st.st_size
+                    while remaining:
+                        chunk = stream.read(min(remaining, 1024 * 1024))
+                        if not chunk:
+                            return "arquivo mudou; solicite novamente", {}
+                        out.write(chunk)
+                        remaining -= len(chunk)
                 if identity(st) != identity(path.lstat()):
                     return "arquivo mudou; solicite novamente", {}
             with original.open("rb") as src:
@@ -127,13 +145,8 @@ def transfer(request, audit, node, ask, send, receive):
             return "destino já existe; use editar-arquivo-mac", {}
 
         proposed = work / ("Proposta" + path.suffix)
-        size = request.get("bytes")
-        if type(size) is not int or size < 0:
-            return "proposta indisponível; faça novo pedido", {}
         if size >= shutil.disk_usage(work).free:
             return "espaço insuficiente para revisar a proposta", {}
-        if not ask(f"Receber a proposta do Hermes para revisão?\n\n{path}\n{size:,} bytes"):
-            return "recusado ou expirado", {}
         with proposed.open("wb") as out:
             receive(out, size)
         if proposed.stat().st_size != size:

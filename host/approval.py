@@ -10,6 +10,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 
 import control as c
@@ -40,7 +41,21 @@ end run
 def exchange(b, verb, body):
     cmd = c.ssh(b, "sudo", "-n", "docker", "exec", "-i", "--user", "10000:10000",
                 "hermes", "/opt/hermes/.venv/bin/python", "-I", "-S", CLIENT, verb)
-    return json.loads(c.output(cmd, input=json.dumps(body).encode(), stdin=None, timeout=15))
+    # Only control metadata belongs here. File contents use a separately approved stream.
+    limit = 16 * 1024
+    def limit_reply():
+        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+
+    with tempfile.TemporaryFile() as reply:
+        c.run(cmd, input=json.dumps(body).encode(), stdout=reply, stderr=subprocess.DEVNULL,
+              preexec_fn=limit_reply, timeout=15)
+        if reply.tell() >= limit:
+            raise ValueError("Resposta de controle excedeu o limite")
+        reply.seek(0)
+        value = json.load(reply)
+    if not isinstance(value, dict):
+        raise ValueError("Resposta de controle inválida")
+    return value
 
 
 def process():
