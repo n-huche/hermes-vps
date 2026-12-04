@@ -87,6 +87,8 @@ O agente pode consultar carga e disco do Mac e da VPS com a skill `acesso-operad
 
 No Hermes, use `python /opt/data/scripts/acesso-operador.py estado`, `solicitar ACAO` ou `resultado ID`. O diálogo identifica a ação, a VPS e o pedido. Fechá-lo ou deixá-lo expirar por 60 segundos recusa o pedido. A fila expira pedidos pendentes após cinco minutos. O Mac registra cada ID em `~/.config/hermes-vps/aprovacoes.sqlite` antes de mostrar o diálogo. Uma repetição exige um novo pedido. Se o resultado for indeterminado, confira o estado da máquina antes de pedir de novo.
 
+Para arquivos, peça ao Hermes para ler, editar, criar ou mover um documento para a Lixeira. O seletor nativo permite escolher arquivos regulares em qualquer pasta que o macOS autorize. A edição parte do ID de uma leitura e requer que o original permaneça na mesma versão. O Mac apresenta a diferença para texto UTF-8 até 1 MiB ou uma prévia da proposta para outros arquivos. A criação exige um destino livre. A remoção usa a Lixeira do macOS. As cópias transferidas ficam em armazenamento temporário do container e expiram após 24 horas de sua criação na próxima consulta do Mac. Os pedidos e resultados permanecem na fila por sete dias.
+
 Após preparar um novo Mac e verificar o acesso à produção, execute `make acesso` para instalar o LaunchAgent, a skill e o cliente no Hermes. Na troca de VPS, o LaunchAgent acompanha o vínculo de produção administrado pelo projeto. O agente mantém suas instruções no backup nativo. A autorização de operações e o histórico de aprovações ficam no Mac. Outras ações administrativas requerem execução pelo operador.
 
 ## Diagnóstico e manutenção

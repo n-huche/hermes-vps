@@ -5,6 +5,7 @@ import os
 import platform
 import plistlib
 import re
+import resource
 import shutil
 import sqlite3
 import subprocess
@@ -12,10 +13,12 @@ import sys
 import time
 
 import control as c
+import mac_files
 
 LABEL = "ai.hermes.aprovacoes"
 CLIENT = "/opt/data/scripts/acesso-operador.py"
 ACTIONS = {
+    **mac_files.ACTIONS,
     "backup-vps": "Fazer um backup da VPS e enviá-lo criptografado ao R2.",
     "reiniciar-gateway-vps": "Reiniciar o gateway na VPS. Conversas em andamento poderão ser interrompidas.",
     "abrir-desktop-mac": "Abrir o Hermes Desktop neste Mac.",
@@ -70,10 +73,31 @@ def process():
         audit.execute("INSERT INTO pedidos VALUES (?,?,?,?,?)", (rid, action, b["id"], int(time.time()), "em análise"))
         audit.commit()
         message = ACTIONS[action] + "\n\nVPS: " + b["host"] + "\nPedido: " + rid
-        answer = subprocess.run(["/usr/bin/osascript", "-e", DIALOG, message],
-                                capture_output=True, timeout=70)
-        result = "recusado ou expirado"
-        if answer.returncode == 0 and answer.stdout.strip() == b"Autorizar":
+        def ask(prompt):
+            answer = subprocess.run(["/usr/bin/osascript", "-e", DIALOG, prompt],
+                                    capture_output=True, timeout=70)
+            return answer.returncode == 0 and answer.stdout.strip() == b"Autorizar"
+
+        result, metadata = "recusado ou expirado", {}
+        if action in mac_files.ACTIONS:
+            def client(verb):
+                return c.ssh(b, "sudo", "-n", "docker", "exec", "-i", "--user", "10000:10000",
+                             "hermes", "/opt/hermes/.venv/bin/python", "-I", "-S", CLIENT, verb, rid)
+            def receive(stream, size):
+                # Bound the SSH writer to the byte count the operator approved.
+                def limit_output():
+                    resource.setrlimit(resource.RLIMIT_FSIZE, (size, size))
+                c.run(client("baixar"), stdin=subprocess.DEVNULL, stdout=stream,
+                      preexec_fn=limit_output, timeout=1800)
+
+            try:
+                result, metadata = mac_files.transfer(
+                    request, audit, b["id"], ask,
+                    lambda stream: c.run(client("armazenar"), stdin=stream, timeout=1800),
+                    receive)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                result = "falha ou prazo expirado na operação de arquivo"
+        elif ask(message):
             try:
                 if action in ("backup-vps", "reiniciar-gateway-vps"):
                     with c.exclusive(c.ssh(b)):
@@ -90,7 +114,7 @@ def process():
                 result = "falha ao confirmar execução"
         audit.execute("UPDATE pedidos SET resultado=? WHERE id=?", (result, rid))
         audit.commit()
-    exchange(b, "responder", {"id": rid, "resultado": result})
+    exchange(b, "responder", {"id": rid, "resultado": result, **metadata})
 
 
 def install():
