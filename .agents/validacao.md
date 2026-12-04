@@ -49,3 +49,9 @@ O índice de publicação foi comparado com as credenciais reais de infraestrutu
 O cliente em Aplicativos autenticou no backend de produção pelo túnel SSH. Após remover o runtime, os comandos e o LaunchAgent do gateway local, a primeira reabertura tentou instalar um runtime ao consultar o perfil padrão do dispositivo. Direcionar esse perfil explicitamente ao backend remoto corrigiu o comportamento. A abertura seguinte carregou o chat e manteve somente os dados do cliente no Mac.
 
 O túnel voltou após reinício pelo launchd. A porta 9119 da VPS só respondeu por loopback no teste a partir do Mac. Um backup posterior à habilitação foi baixado do R2 e descriptografado para conferir os parâmetros de autenticação persistentes. Em simulação com dois IDs de nó, o controlador recarregou o túnel com a nova chave de host fixada pelo ID e preservou a URL do Desktop. A reaplicação para o mesmo ID manteve o túnel ativo. A substituição por uma segunda VPS real continua sem ensaio de ponta a ponta.
+
+## Acesso com aprovação no Mac
+
+O par ED25519 do Hermes correspondia à chave instalada no Mac. O SSH local estava ativo e o firewall da VPS rejeitava conexões iniciadas pelo container para a tailnet. O acesso mediado usa a sessão iniciada pelo Mac. A entrada antiga dessa chave no Mac recebeu comando forçado sem execução e restrições de encaminhamento.
+
+O cliente executado como usuário do Hermes leu o estado das duas máquinas. Um pedido de abertura do Desktop atravessou a fila real, recebeu autorização no diálogo do Mac e retornou como concluído. Os caminhos de recusa, ID repetido e ação desconhecida foram exercitados em simulação. O reinício de produção ficou fora deste ensaio. A recuperação de um novo objeto do R2 confirmou a presença do cliente, da skill, da memória e do arquivo de identidade do agente.

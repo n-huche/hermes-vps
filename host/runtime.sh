@@ -81,6 +81,11 @@ start_agent() {
 }
 backup() { /usr/local/bin/hermes-backup --under-lock "$1"; }
 case "$op" in
+restart-gateway)
+    test -f "$state/active" && test ! -e "$state/inhibit" && test ! -e "$state/restore-pending" || exit 1
+    docker restart --time 90 hermes >/dev/null
+    start_agent
+    ;;
 prepare)
     # Keep the old container and image ID available until pre-update is confirmed.
     free=$(df -PB1 /var/lib | awk 'NR==2 {print $4}')

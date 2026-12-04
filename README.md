@@ -74,6 +74,21 @@ Para preparar um cliente novo, execute `make desktop`, selecione **Remote gatewa
 O backend é habilitado na ativação quando a linha `HERMES_DASHBOARD=1` está no arquivo `.env` do agente. O backup nativo inclui esse arquivo com os parâmetros do provedor de login `basic`, o hash da senha e o segredo de assinatura persistente. Em uma instalação nova, configure esses valores antes de aplicar. [Documentação do Hermes Desktop](https://hermes-agent.nousresearch.com/docs/user-guide/desktop)
 
 
+## Pedidos do Hermes ao operador
+
+O agente pode consultar carga e disco do Mac e da VPS com a skill `acesso-operador`. O estado inclui a hora da leitura. Com a sessão do Mac aberta e o Tailscale conectado, um LaunchAgent consulta a fila a cada 30 segundos usando o SSH privado do operador.
+
+| Pedido do Hermes | Ação após clicar em Autorizar no Mac |
+|---|---|
+| `backup-vps` | Executa o backup nativo criptografado para o R2. |
+| `reiniciar-gateway-vps` | Reinicia o container de produção e verifica o gateway. |
+| `abrir-desktop-mac` | Abre o Hermes Desktop. |
+| `reiniciar-tunel-mac` | Reconecta o túnel e verifica o backend. |
+
+No Hermes, use `python /opt/data/scripts/acesso-operador.py estado`, `solicitar ACAO` ou `resultado ID`. O diálogo identifica a ação, a VPS e o pedido. Fechá-lo ou deixá-lo expirar por 60 segundos recusa o pedido. A fila expira pedidos pendentes após cinco minutos. O Mac registra cada ID em `~/.config/hermes-vps/aprovacoes.sqlite` antes de mostrar o diálogo. Uma repetição exige um novo pedido. Se o resultado for indeterminado, confira o estado da máquina antes de pedir de novo.
+
+Após preparar um novo Mac e verificar o acesso à produção, execute `make acesso` para instalar o LaunchAgent, a skill e o cliente no Hermes. Na troca de VPS, o LaunchAgent acompanha o vínculo de produção administrado pelo projeto. O agente mantém suas instruções no backup nativo. A autorização de operações e o histórico de aprovações ficam no Mac. Outras ações administrativas requerem execução pelo operador.
+
 ## Diagnóstico e manutenção
 
 O readback do R2 verifica tamanho, metadados, SHA-256 do ciphertext, autenticação age e CRC do ZIP. O importador nativo e a verificação de dados portáveis rodam sem rede antes da promoção atômica. Em testes mensais, restaure em uma candidata isolada. Compare perfis, memórias, sessões e integrações; logins OAuth antigos podem exigir reautenticação.
