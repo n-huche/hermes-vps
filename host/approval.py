@@ -2,11 +2,9 @@
 import datetime as dt
 import json
 import os
-import platform
 import plistlib
 import re
 import resource
-import shutil
 import sqlite3
 import subprocess
 import sys
@@ -14,16 +12,12 @@ import tempfile
 import time
 
 import control as c
-import mac_files
 
 LABEL = "ai.hermes.aprovacoes"
 CLIENT = "/opt/data/scripts/acesso-operador.py"
 ACTIONS = {
-    **mac_files.ACTIONS,
     "backup-vps": "Fazer um backup da VPS e enviá-lo criptografado ao R2.",
     "reiniciar-gateway-vps": "Reiniciar o gateway na VPS. Conversas em andamento poderão ser interrompidas.",
-    "abrir-desktop-mac": "Abrir o Hermes Desktop neste Mac.",
-    "reiniciar-tunel-mac": "Reconectar o túnel do Desktop neste Mac. A conexão será interrompida por instantes.",
 }
 DIALOG = """
 on run argv
@@ -41,7 +35,7 @@ end run
 def exchange(b, verb, body):
     cmd = c.ssh(b, "sudo", "-n", "docker", "exec", "-i", "--user", "10000:10000",
                 "hermes", "/opt/hermes/.venv/bin/python", "-I", "-S", CLIENT, verb)
-    # Only control metadata belongs here. File contents use a separately approved stream.
+    # Only control metadata belongs here.
     limit = 16 * 1024
     def limit_reply():
         resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
@@ -67,7 +61,6 @@ def process():
     load, free = json.loads(remote)
     state = {
         "utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-        "mac": {"nome": platform.node(), "carga_1min": os.getloadavg()[0], "disco_livre_bytes": shutil.disk_usage(c.LOCAL).free},
         "vps": {"nome": b["host"], "carga_1min": load, "disco_livre_bytes": free},
     }
     request = exchange(b, "coletar", state)
@@ -93,43 +86,19 @@ def process():
                                     capture_output=True, timeout=70)
             return answer.returncode == 0 and answer.stdout.strip() == b"Autorizar"
 
-        result, metadata = "recusado ou expirado", {}
-        if action in mac_files.ACTIONS:
-            def client(verb):
-                return c.ssh(b, "sudo", "-n", "docker", "exec", "-i", "--user", "10000:10000",
-                             "hermes", "/opt/hermes/.venv/bin/python", "-I", "-S", CLIENT, verb, rid)
-            def receive(stream, size):
-                # Bound the SSH writer to the byte count the operator approved.
-                def limit_output():
-                    resource.setrlimit(resource.RLIMIT_FSIZE, (size, size))
-                c.run(client("baixar"), stdin=subprocess.DEVNULL, stdout=stream,
-                      preexec_fn=limit_output, timeout=1800)
-
+        result = "recusado ou expirado"
+        if ask(message):
             try:
-                result, metadata = mac_files.transfer(
-                    request, audit, b["id"], ask,
-                    lambda stream: c.run(client("armazenar"), stdin=stream, timeout=1800),
-                    receive)
-            except (OSError, ValueError, subprocess.SubprocessError):
-                result = "falha ou prazo expirado na operação de arquivo"
-        elif ask(message):
-            try:
-                if action in ("backup-vps", "reiniciar-gateway-vps"):
-                    with c.exclusive(c.ssh(b)):
-                        c.verify(b)
-                        c.run(c.ssh(b, "sudo", "test", "!", "-e", "/var/lib/hermes-infra/inhibit"))
-                        c.remote(b, "manual" if action == "backup-vps" else "restart-gateway", timeout=600)
-                elif action == "abrir-desktop-mac":
-                    c.run(["/usr/bin/open", "/Applications/Hermes Desktop.app"])
-                elif action == "reiniciar-tunel-mac":
-                    c.run(["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{c.DESKTOP_LABEL}"])
-                    c.connect_desktop(b)
+                with c.exclusive(c.ssh(b)):
+                    c.verify(b)
+                    c.run(c.ssh(b, "sudo", "test", "!", "-e", "/var/lib/hermes-infra/inhibit"))
+                    c.remote(b, "manual" if action == "backup-vps" else "restart-gateway", timeout=600)
                 result = "concluído"
             except (OSError, ValueError, subprocess.SubprocessError):
                 result = "falha ao confirmar execução"
         audit.execute("UPDATE pedidos SET resultado=? WHERE id=?", (result, rid))
         audit.commit()
-    exchange(b, "responder", {"id": rid, "resultado": result, **metadata})
+    exchange(b, "responder", {"id": rid, "resultado": result})
 
 
 def install():

@@ -55,6 +55,9 @@
         }
         chain forwarded {
           type filter hook forward priority -5; policy accept;
+      {% if workspace_ipv4 is defined %}
+          iifname "br-*" oifname "tailscale0" ip daddr {{ workspace_ipv4 }} tcp dport 19222 return
+      {% endif %}
           oifname "tailscale0" ct state new jump private_new
         }
       }

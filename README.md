@@ -74,22 +74,17 @@ Para preparar um cliente novo, execute `make desktop`, selecione **Remote gatewa
 O backend é habilitado na ativação quando a linha `HERMES_DASHBOARD=1` está no arquivo `.env` do agente. O backup nativo inclui esse arquivo com os parâmetros do provedor de login `basic`, o hash da senha e o segredo de assinatura persistente. Em uma instalação nova, configure esses valores antes de aplicar. [Documentação do Hermes Desktop](https://hermes-agent.nousresearch.com/docs/user-guide/desktop)
 
 
-## Pedidos do Hermes ao operador
+## Workspace do Mac
 
-O agente pode consultar carga e disco do Mac e da VPS com a skill `acesso-operador`. O estado inclui a hora da leitura. Com a sessão do Mac aberta e o Tailscale conectado, um LaunchAgent consulta a fila a cada 30 segundos usando o SSH privado do operador.
+O Hermes tem acesso direto para listar, ler, criar, editar, mover e apagar arquivos e subpastas em `~/hermes-workspace/` no Mac. A raiz `/` da sessão SFTP corresponde a essa pasta. As mudanças ficam no disco do Mac e as exclusões por SFTP são definitivas. A conexão usa a chave própria do agente e confere a chave do servidor. O Mac precisa estar ligado, com a sessão iniciada e o Tailscale conectado.
 
-| Pedido do Hermes | Ação após clicar em Autorizar no Mac |
-|---|---|
-| `backup-vps` | Executa o backup nativo criptografado para o R2. |
-| `reiniciar-gateway-vps` | Reinicia o container de produção e verifica o gateway. |
-| `abrir-desktop-mac` | Abre o Hermes Desktop. |
-| `reiniciar-tunel-mac` | Reconecta o túnel e verifica o backend. |
+A skill `acesso-operador` usa `/opt/data/scripts/mac-workspace`. O LaunchAgent `ai.hermes.workspace` executa o servidor rclone com acesso de escrita limitado pelo sandbox do macOS. A porta TCP 19222 escuta no endereço privado do Mac. A exceção de saída da VPS cobre esse destino e porta para tráfego encaminhado da ponte Docker. O SSH administrativo do Mac mantém a chave do agente desativada para login.
 
-No Hermes, use `python /opt/data/scripts/acesso-operador.py estado`, `solicitar ACAO` ou `resultado ID`. O diálogo identifica a ação, a VPS e o pedido. Fechá-lo ou deixá-lo expirar por 60 segundos recusa o pedido. A fila expira pedidos pendentes após cinco minutos. O Mac registra cada ID em `~/.config/hermes-vps/aprovacoes.sqlite` antes de mostrar o diálogo. Uma repetição exige um novo pedido. Se o resultado for indeterminado, confira o estado da máquina antes de pedir de novo.
+Para instalar novamente neste Mac, rode `brew install rclone` se necessário e `make workspace`. O instalador espera o par ED25519 do Hermes em `/opt/data/credentials/mac-neo/id_ed25519` na produção. A chave de host do serviço fica em `~/.config/hermes-vps/workspace`. O backup do Hermes preserva o cliente, a identidade do agente e a chave pública de host fixada. Os arquivos do workspace pertencem ao backup do Mac. A substituição da VPS pelo fluxo de restore reaplica a exceção do firewall a partir da configuração deste Mac.
 
-Para arquivos, peça ao Hermes para ler, editar, criar ou mover um documento para a Lixeira. O seletor nativo permite escolher arquivos regulares em qualquer pasta que o macOS autorize. A edição parte do ID de uma leitura e requer que o original permaneça na mesma versão. O Mac apresenta a diferença para texto UTF-8 até 1 MiB ou uma prévia da proposta para outros arquivos. A criação exige um destino livre. A remoção usa a Lixeira do macOS. As cópias transferidas ficam em armazenamento temporário do container e expiram após 24 horas de sua criação na próxima consulta do Mac. Os pedidos e resultados permanecem na fila por sete dias.
+## Pedidos administrativos da VPS
 
-Após preparar um novo Mac e verificar o acesso à produção, execute `make acesso` para instalar o LaunchAgent, a skill e o cliente no Hermes. Na troca de VPS, o LaunchAgent acompanha o vínculo de produção administrado pelo projeto. O agente mantém suas instruções no backup nativo. A autorização de operações e o histórico de aprovações ficam no Mac. Outras ações administrativas requerem execução pelo operador.
+A skill também oferece `python /opt/data/scripts/acesso-operador.py estado` para consultar carga e disco da VPS. `solicitar backup-vps` e `solicitar reiniciar-gateway-vps` são as duas ações que o serviço de aprovação reconhece. O Mac consulta a fila a cada 30 segundos e mostra um diálogo somente para essas ações da VPS. O agente pode consultar `resultado ID`. Reinstale essa integração com `make acesso`.
 
 ## Diagnóstico e manutenção
 

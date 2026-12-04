@@ -177,6 +177,12 @@ def play(path, host, user, alias=None):
     extra = dict(
         ansible_host=host, ansible_user=user, admin_public_key=str(IDENTITY) + ".pub"
     )
+    workspace_ip = LOCAL / "workspace-ipv4"
+    if alias and workspace_ip.exists():
+        addr = ipaddress.IPv4Address(workspace_ip.read_text().strip())
+        if addr not in ipaddress.IPv4Network("100.64.0.0/10"):
+            raise ValueError("Endereço privado do workspace inválido")
+        extra["workspace_ipv4"] = str(addr)
     if alias:
         extra["ansible_ssh_common_args"] = shlex.join(
             [
