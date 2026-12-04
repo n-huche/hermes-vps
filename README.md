@@ -74,17 +74,19 @@ Para preparar um cliente novo, execute `make desktop`, selecione **Remote gatewa
 O backend é habilitado na ativação quando a linha `HERMES_DASHBOARD=1` está no arquivo `.env` do agente. O backup nativo inclui esse arquivo com os parâmetros do provedor de login `basic`, o hash da senha e o segredo de assinatura persistente. Em uma instalação nova, configure esses valores antes de aplicar. [Documentação do Hermes Desktop](https://hermes-agent.nousresearch.com/docs/user-guide/desktop)
 
 
-## Workspace do Mac
+## Mac workspace
 
-O Hermes tem acesso direto para listar, ler, criar, editar, mover e apagar arquivos e subpastas em `~/hermes-workspace/` no Mac. A raiz `/` da sessão SFTP corresponde a essa pasta. As mudanças ficam no disco do Mac e as exclusões por SFTP são definitivas. A conexão usa a chave própria do agente e confere a chave do servidor. O Mac precisa estar ligado, com a sessão iniciada e o Tailscale conectado.
+Hermes has direct read and write access to `~/hermes-workspace/` on the Mac. The SFTP root `/` maps to that directory. File changes take effect on the Mac, and SFTP deletions are permanent. The Mac must be awake, signed in and connected to Tailscale.
 
-A skill `acesso-operador` usa `/opt/data/scripts/mac-workspace`. O LaunchAgent `ai.hermes.workspace` executa o servidor rclone com acesso de escrita limitado pelo sandbox do macOS. A porta TCP 19222 escuta no endereço privado do Mac. A exceção de saída da VPS cobre esse destino e porta para tráfego encaminhado da ponte Docker. O SSH administrativo do Mac mantém a chave do agente desativada para login.
+The `access` skill uses `/opt/data/scripts/mac-workspace`. The `ai.hermes.workspace` LaunchAgent runs rclone in a macOS sandbox. Its SFTP listener binds to the Mac’s Tailscale IPv4 address on TCP port 19222. The VPS permits forwarded traffic from its Docker bridge to that address and port. The SSH login used for infrastructure administration is separate from the workspace service.
 
-Para instalar novamente neste Mac, rode `brew install rclone` se necessário e `make workspace`. O instalador espera o par ED25519 do Hermes em `/opt/data/credentials/mac-neo/id_ed25519` na produção. A chave de host do serviço fica em `~/.config/hermes-vps/workspace`. O backup do Hermes preserva o cliente, a identidade do agente e a chave pública de host fixada. Os arquivos do workspace pertencem ao backup do Mac. A substituição da VPS pelo fluxo de restore reaplica a exceção do firewall a partir da configuração deste Mac.
+To reinstall, install rclone with Homebrew and run `make workspace`. The installer uses the agent’s ED25519 key under `/opt/data/credentials/mac-neo/` on the production VPS. The server’s private host key stays in `~/.config/hermes-vps/workspace` on the Mac. The agent backup includes the client, its own identity and the pinned public host key. Back up workspace documents on the Mac.
 
-## Pedidos administrativos da VPS
+## VPS observability and operator approvals
 
-A skill também oferece `python /opt/data/scripts/acesso-operador.py estado` para consultar carga e disco da VPS. `solicitar backup-vps` e `solicitar reiniciar-gateway-vps` são as duas ações que o serviço de aprovação reconhece. O Mac consulta a fila a cada 30 segundos e mostra um diálogo somente para essas ações da VPS. O agente pode consultar `resultado ID`. Reinstale essa integração com `make acesso`.
+Use `python /opt/data/scripts/access.py status` for the latest host load, free disk space and UTC sample time. Hermes runs as UID 10000 in an unprivileged Docker container. The host filesystem and Docker socket are outside its filesystem view. Its application data is writable through the bind mount from `/srv/hermes/data` to `/opt/data`.
+
+The Mac polls every 30 seconds. The operator can approve `request backup-vps` and `request restart-vps-gateway`. Use `result REQUEST_ID` to retrieve the outcome. Install the skill, client and Mac approval service with `make access`.
 
 ## Diagnóstico e manutenção
 

@@ -1,8 +1,8 @@
 .DEFAULT_GOAL := help
 .NOTPARALLEL:
-.PHONY: help setup apply secrets backup restore hermes status logs ssh desktop acesso workspace
+.PHONY: help setup apply secrets backup restore hermes status logs ssh desktop access workspace
 help:
-	@echo 'setup  apply  secrets  backup  restore  hermes  status  logs  ssh  desktop  acesso  workspace'
+	@echo 'setup  apply  secrets  backup  restore  hermes  status  logs  ssh  desktop  access  workspace'
 
 # Export literal values, including text that looks like a shell or Make expression.
 params := SOURCE HOST TARGET RESTORE BACKUP ARGS ACTIVATE FENCED REPLACE_ID REPLACE_DATA DRAIN_ID FOLLOW SERVICE SSH_KEY AGE_KEY
@@ -23,8 +23,8 @@ setup:
 apply secrets backup restore hermes status logs ssh desktop:
 	@.venv/bin/python host/control.py $@
 
-acesso:
+access:
 	@.venv/bin/python host/approval.py install
 
-workspace: acesso
+workspace: access
 	@.venv/bin/python host/workspace.py

@@ -1,4 +1,4 @@
-"""Conecta exclusivamente ~/hermes-workspace ao cliente SFTP do Hermes."""
+"""Connect the Hermes SFTP client to ~/hermes-workspace on the Mac."""
 import ipaddress
 import json
 import os
@@ -16,17 +16,17 @@ import control as c
 def install():
     b = c.target()
     if b["host"].split(".")[0] != c.NAME:
-        raise ValueError("Instale na VPS de produção")
+        raise ValueError("Install on the production VPS")
     root = Path.home() / "hermes-workspace"
     root.mkdir(mode=0o700, exist_ok=True)
     if root.is_symlink() or root.resolve() != root or root.stat().st_uid != os.getuid():
-        raise ValueError("Workspace precisa ser um diretório próprio do operador")
+        raise ValueError("The workspace must be a directory owned by the operator")
     ip = ipaddress.IPv4Address(c.output(["tailscale", "ip", "-4"]))
     if ip not in ipaddress.IPv4Network("100.64.0.0/10"):
-        raise ValueError("Endereço fora da tailnet")
+        raise ValueError("Address outside the tailnet")
     binary = shutil.which("rclone")
     if not binary:
-        raise ValueError("Instale rclone pelo Homebrew")
+        raise ValueError("Install rclone with Homebrew")
     state = c.LOCAL / "workspace"
     state.mkdir(mode=0o700, exist_ok=True)
     host_key = state / "host_ed25519"
@@ -38,7 +38,7 @@ def install():
     container = ["sudo", "-n", "docker", "exec", "-i", "--user", "10000:10000", "hermes"]
     agent_key = c.output(c.ssh(b, *container, "ssh-keygen", "-y", "-P", "", "-f", identity)).split()[:2]
     if len(agent_key) != 2 or agent_key[0] != "ssh-ed25519" or not re.fullmatch("[a-zA-Z0-9+/=]+", agent_key[1]):
-        raise ValueError("A chave do Hermes precisa ser ED25519")
+        raise ValueError("Hermes requires an ED25519 key")
     auth = state / "authorized_keys"
     c.atomic(auth, " ".join(agent_key) + "\n")
     label = "ai.hermes.workspace"
