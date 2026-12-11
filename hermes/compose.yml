@@ -1,6 +1,6 @@
 services:
   hermes:
-    image: nousresearch/hermes-agent:latest
+    image: "{{ hermes_image }}"
     container_name: hermes
     command: ["gateway", "run"]
     restart: unless-stopped

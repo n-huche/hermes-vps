@@ -50,14 +50,28 @@ O cliente em Aplicativos autenticou no backend de produção pelo túnel SSH. Ap
 
 O túnel voltou após reinício pelo launchd. A porta 9119 da VPS só respondeu por loopback no teste a partir do Mac. Um backup posterior à habilitação foi baixado do R2 e descriptografado para conferir os parâmetros de autenticação persistentes. Em simulação com dois IDs de nó, o controlador recarregou o túnel com a nova chave de host fixada pelo ID e preservou a URL do Desktop. A reaplicação para o mesmo ID manteve o túnel ativo. A substituição por uma segunda VPS real continua sem ensaio de ponta a ponta.
 
-## Access integration
+## Integração de acesso (4 de dezembro de 2026)
 
-The agent’s ED25519 identity matched the key on the Mac. SSH was active on the Mac and the VPS firewall blocked connections initiated by the container to the tailnet. The earlier approval service used a connection initiated by the Mac. The old key entry on the Mac was restricted to a forced command with forwarding disabled.
+A identidade ED25519 do agente coincidiu com a chave registrada no Mac. O firewall da VPS bloqueou conexões iniciadas pelo container para a tailnet.
 
-In the original approval test, the Hermes client read the status of both machines. A real request to open Desktop received approval on the Mac and returned a completed result. Separate simulations covered refusal, duplicate IDs and unknown actions. A production gateway restart was outside that test. A backup downloaded from R2 contained the client, skill, memory and agent identity.
+O workspace SFTP substituiu o seletor de arquivos do Mac. Rodando como usuário do Hermes, o cliente leu, criou, editou, renomeou e removeu arquivos e diretórios de teste em `~/hermes-workspace/`. O serviço recusou ler, escrever ou apagar um arquivo externo por symlink e recusou conexão sem a chave autorizada.
 
-The file-transfer test used an isolated queue in the production container and temporary files on the Mac. The installed client read the original bytes and returned a revision from the VPS. The test wrote the revision, created a copy and moved it to the Trash. It supplied file selections and approvals only for its own fixtures. It also checked refusal, conflicting edits and attempts to overwrite an existing destination. Text diffs, binary preview selection and native picker compilation were checked separately.
+O container em execução tinha um único bind mount gravável do host (`/srv/hermes/data` em `/opt/data`), namespace de PID próprio e nenhum socket Docker. O gateway rodava como UID 10000.
 
-The SFTP workspace replaced the Mac file picker. The client ran as the Hermes user and read, created, edited, renamed and removed test files and directories under `~/hermes-workspace/`. The service rejected reading, writing or deleting an external test file through a symlink, and rejected a connection without the authorized key. The Mac approval service rejected all six previous Mac operation types before displaying a dialog.
+O serviço de aprovações no Mac, com pedidos de backup e reinício do gateway e o snapshot de carga e disco, também foi testado nessa data. Ele foi removido em 11 de dezembro de 2026: a auditoria registrava apenas os dois pedidos de teste de ações já removidas.
 
-The running container had a single writable host bind mount from `/srv/hermes/data` to `/opt/data`, its own PID namespace and no Docker socket. The gateway ran as UID 10000. Host load and free disk space were available through the status client. The two operator-approved administrative operations were backup and gateway restart.
+# Simplificação e atualização em 11 de dezembro de 2026
+
+## Ensaio em VPS de teste
+
+Uma VPS Debian 13 amd64 descartável (2 vCPUs, 3,9 GiB) recebeu primeiro o código anterior, com UFW, `hermes_egress`, `hermes-backup.service` e Compose em `:latest`, reproduzindo a produção. A versão nova foi aplicada por cima. Os backups do teste foram para `backups/test/`, fora do Bucket Lock, e foram apagados no final. A chave de host foi lida pela rede com autorização do operador. O nó nunca foi ativado: o código recusou renomeá-lo com a produção presente.
+
+- **Migração do firewall**, repetida três vezes a partir do estado antigo. As duas primeiras rodadas revelaram duas falhas, corrigidas antes da produção: o purge do UFW mantinha as regras carregadas, e a tabela antiga sobrevivia quando o arquivo nft não mudava. Na rodada final: tabela `inet hermes` ativa, `hermes_egress` ausente, UFW removido sem regras ativas, unidade antiga removida. SSH público fechado em IPv4 e IPv6 pelo Mac. O host recusou conexão nova para o IP Tailscale do Mac.
+- **Units:** `hermes-backup@.service` instalada, timer apontando para `@periodic`, `r2.env` com os seis valores e `backup.conf` removido. Uma reaplicação seguinte reportou `changed=0` nos dois playbooks.
+- **Gateway mínimo:** uma configuração sem plataformas, criada pela CLI da candidata, sem rede. `chat` e `-p x gateway run` foram recusados. Ativado diretamente pelo runtime, o gateway ficou saudável em 37 s, com timer habilitado e backup `post-restore`.
+- **Backups:** manual, periódico (`hermes-backup@periodic`) e journal por instância. Com o lock ocupado por 40 s, o backup manual esperou e concluiu em 48 s. A CLI com o agente ativo respondeu em 3 s durante a mesma transação.
+- **Alerta:** o status saiu com 1 com o timer parado e com 0 depois de reativá-lo. `control.py check` notificou no caso degradado e ficou em silêncio no saudável.
+- **Reboot:** SSH privado de volta em cerca de 134 s. O firewall entrou em 11,5 s, antes de `network-pre.target` (18,2 s), Tailscale (21,0 s) e Docker (28,3 s). Gateway operacional, cadeias residuais do UFW ausentes e SSH público fechado.
+- **`make update`** de 0.23.6 (`sha256:0baca7f8…`) para 1.0.0 (`sha256:0e964bd7…`) em 2 min 32 s: backup `pre-update` na imagem antiga, troca, gateway saudável e backup `post-update` na nova. É a primeira troca de digest ensaiada de ponta a ponta.
+- **Restore do backup de produção** (objeto manual de 10/12, 0.23.6) na 1.0.0, sem ativação, em 69 s. `verify.py` comparou 3.066 arquivos idênticos byte a byte, 15 bancos SQLite, 19 exclusões nativas, 4 sessões e 697 mensagens. A migração e a validação nativas passaram. `mv --exchange` trocou o volume e o diretório anterior recebeu a data da troca. O destino ficou com `inhibit` e `restored`, sem `active`.
+- **Boot sem rede:** o gateway 1.0.0, iniciado com `--network none` sobre os dados restaurados, ficou com PID vivo e `gateway_state: running`, API local conectada e WhatsApp em `retrying`. O log só tinha erros de conexão. O container foi removido em seguida.

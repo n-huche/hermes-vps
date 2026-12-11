@@ -98,6 +98,8 @@ def upload(path, recipient, version, image, instance, purpose):
     subprocess.run(["age", "-R", recipient, "-o", cipher, path], check=True)
     zipped = path.stat().st_size
     path.unlink()
+    if cipher.stat().st_size > 5_000_000_000:
+        raise ValueError("Backup acima de 5 GB; o envio em partes não é suportado")
     now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
     key = (
         os.environ["R2_PREFIX"]
@@ -116,28 +118,17 @@ def upload(path, recipient, version, image, instance, purpose):
         "sha256": sha(cipher),
     }
     start = time.monotonic()
-    if size <= 5_000_000_000:
-        s3(
-            "put-object",
-            "--key",
-            key,
-            "--body",
-            str(cipher),
-            "--metadata",
-            json.dumps(meta),
-            "--if-none-match",
-            "*",
-        )
-    else:
-        aws(
-            "s3",
-            "cp",
-            str(cipher),
-            "s3://" + os.environ["R2_BUCKET"] + "/" + key,
-            "--metadata",
-            json.dumps(meta),
-            "--only-show-errors",
-        )
+    s3(
+        "put-object",
+        "--key",
+        key,
+        "--body",
+        str(cipher),
+        "--metadata",
+        json.dumps(meta),
+        "--if-none-match",
+        "*",
+    )
     h = metadata(key)
     if h["ContentLength"] != size or h["Metadata"] != meta:
         raise ValueError("Confirmação HEAD diverge do upload")

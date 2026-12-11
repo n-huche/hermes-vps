@@ -4,7 +4,9 @@
   gather_facts: false
   tasks:
     - ansible.builtin.assert:
-        that: hermes_data_dir == '/srv/hermes/data'
+        that:
+          - hermes_data_dir == '/srv/hermes/data'
+          - hermes_image is match('^nousresearch/hermes-agent@sha256:[0-9a-f]{64}$')
     - ansible.builtin.file:
         path: /srv/hermes
         state: directory
@@ -19,10 +21,12 @@
         group: '10000'
         mode: '0700'
       when: not volume.stat.exists
-    - ansible.builtin.copy:
-        src: "{{ item }}"
-        dest: "/srv/hermes/{{ item }}"
+    - name: Fixar a imagem do Hermes por digest
+      ansible.builtin.template:
+        src: compose.yml
+        dest: /srv/hermes/compose.yml
         mode: '0644'
-      loop:
-        - compose.yml
-        - desktop.yml
+    - ansible.builtin.copy:
+        src: desktop.yml
+        dest: /srv/hermes/desktop.yml
+        mode: '0644'

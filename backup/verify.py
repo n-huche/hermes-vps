@@ -14,9 +14,10 @@ from hermes_cli.backup import _detect_prefix, _import_member_rel
 
 root = Path("/opt/data")
 counts = Counter()
+SQLITE = b"SQLite format 3\x00"
 
 
-def contents_equal(left, right):
+def same_bytes(left, right):
     while True:
         a, b = left.read(1024 * 1024), right.read(1024 * 1024)
         if a != b:
@@ -50,6 +51,17 @@ def compare(archive):
         p = root.joinpath(rel)
         if not p.resolve().is_relative_to(root) or not p.is_file():
             raise ValueError("Arquivo portátil ausente")
+        with archive.open(info) as a:
+            database = a.read(16) == SQLITE
+        if not database:
+            # Every other portable file must arrive byte for byte.
+            with archive.open(info) as a, p.open("rb") as b:
+                if not same_bytes(a, b):
+                    raise ValueError("Divergência no estado recuperado")
+            counts["arquivos_identicos"] += 1
+            continue
+        # The importer may rewrite SQLite pages; compare what the agent depends on.
+        counts["bancos"] += 1
         if p.name == "state.db":
             with tempfile.TemporaryDirectory() as stage:
                 source = Path(stage) / "state.db"
@@ -59,31 +71,6 @@ def compare(archive):
                 if before != session_counts(p):
                     raise ValueError("Quantidade de sessões ou mensagens diverge")
                 counts.update(before)
-        parts = Path(rel).parts
-        fields = {
-            "SOUL.md": "personalidades",
-            ".env": "ambientes",
-            "auth.json": "autenticacoes",
-            "config.yaml": "configuracoes",
-            "vault.key": "chaves_do_cofre",
-            "vault.json.enc": "cofres",
-        }
-        category = fields.get(p.name)
-        if not category:
-            category = next(
-                (
-                    k
-                    for k in ("skills", "memories", "cron", "sessions", "whatsapp")
-                    if k in parts
-                ),
-                None,
-            )
-        if category and p.suffix != ".db":
-            with archive.open(info) as a, p.open("rb") as b:
-                if not contents_equal(a, b):
-                    raise ValueError("Divergência no estado recuperado: " + category)
-            counts["arquivos_" + category] += 1
-        counts["arquivos_presentes"] += 1
 
 
 if __name__ == "__main__":

@@ -1,13 +1,11 @@
-"""Connect the Hermes SFTP client to ~/hermes-workspace on the Mac."""
+"""Connect the Hermes SFTP client to ~/hermes-workspace on the Mac and install the access skill."""
 import ipaddress
 import json
 import os
 from pathlib import Path
-import plistlib
 import re
 import shlex
 import shutil
-import subprocess
 import tempfile
 
 import control as c
@@ -41,8 +39,6 @@ def install():
         raise ValueError("Hermes requires an ED25519 key")
     auth = state / "authorized_keys"
     c.atomic(auth, " ".join(agent_key) + "\n")
-    label = "ai.hermes.workspace"
-    plist = c.DESKTOP_PLIST.with_name(label + ".plist")
     profile = state / "workspace.sb"
     c.atomic(profile, (c.ROOT / "host/workspace.sb").read_text())
     args = ["/usr/bin/sandbox-exec", "-D", f"WORKSPACE={root}", "-D", f"USER_HOME={Path.home()}",
@@ -50,13 +46,10 @@ def install():
             binary, "serve", "sftp", ":local:" + str(root), "--config", "/dev/null",
             "--authorized-keys", str(auth), "--key", str(host_key), "--addr", f"{ip}:19222",
             "--dir-cache-time", "1s", "--umask", "077"]
-    job = dict(Label=label, ProgramArguments=args, RunAtLoad=True, KeepAlive=True, ThrottleInterval=5)
-    domain = f"gui/{os.getuid()}"
-    service = domain + "/" + label
-    if subprocess.run(["launchctl", "print", service], capture_output=True).returncode == 0:
-        c.run(["launchctl", "bootout", service])
-    c.atomic(plist, plistlib.dumps(job).decode())
-    c.run(["launchctl", "bootstrap", domain, plist])
+    label = "ai.hermes.workspace"
+    # Restart so rclone reads the current authorized key.
+    c.install_agent(label, dict(Label=label, ProgramArguments=args, RunAtLoad=True,
+                                KeepAlive=True, ThrottleInterval=5), restart=True)
     c.atomic(c.LOCAL / "workspace-ipv4", str(ip) + "\n")
     with tempfile.TemporaryDirectory() as td:
         play = Path(td) / "workspace.yml"
@@ -68,12 +61,15 @@ def install():
             "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=yes",
             "-o", "ConnectTimeout=8", "-o", "HostKeyAlias=mac-workspace",
             "-o", "UserKnownHostsFile=" + pinned, f"hermes@{ip}"]
+    script = "#!/bin/sh\nexec " + shlex.join(args) + "\n"
     payload = {pinned: ["mac-workspace " + " ".join(public) + "\n", 0o600],
-               "/opt/data/scripts/mac-workspace": ["#!/bin/sh\nexec " + shlex.join(args) + "\n", 0o700]}
+               "/opt/data/scripts/mac-workspace": [script, 0o700],
+               "/opt/data/skills/access/SKILL.md": [(c.ROOT / "hermes/access/SKILL.md").read_text(), 0o600]}
     writer = """from pathlib import Path
 import json,tempfile,os,sys
 for path,(data,mode) in json.load(sys.stdin).items():
     dest=Path(path)
+    dest.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.NamedTemporaryFile(mode='w',dir=dest.parent,delete=False) as f:
         f.write(data)
         os.fchmod(f.fileno(),mode)

@@ -1,11 +1,11 @@
 .DEFAULT_GOAL := help
 .NOTPARALLEL:
-.PHONY: help setup apply secrets backup restore hermes status logs ssh desktop access workspace
+.PHONY: help setup apply update secrets backup restore hermes status logs ssh desktop workspace monitor
 help:
-	@echo 'setup  apply  secrets  backup  restore  hermes  status  logs  ssh  desktop  access  workspace'
+	@echo 'setup  apply  update  secrets  backup  restore  hermes  status  logs  ssh  desktop  workspace  monitor'
 
 # Export literal values, including text that looks like a shell or Make expression.
-params := SOURCE HOST TARGET RESTORE BACKUP ARGS ACTIVATE FENCED REPLACE_ID REPLACE_DATA DRAIN_ID FOLLOW SERVICE SSH_KEY AGE_KEY
+params := HOST TARGET RESTORE BACKUP ARGS ACTIVATE FENCED REPLACE_ID REPLACE_DATA STOP FOLLOW SERVICE SSH_KEY AGE_KEY
 $(foreach p,$(params),$(eval override export $(p) := $$(value $(p))))
 ifeq ($(origin USER),command line)
 override export BOOT_USER := $(value USER)
@@ -20,11 +20,8 @@ setup:
 	@.venv/bin/python -m pip install --disable-pip-version-check -q -r requirements.txt
 	@tailscale status --json | .venv/bin/python -c 'import json,sys; sys.exit(json.load(sys.stdin)["BackendState"] != "Running")'
 
-apply secrets backup restore hermes status logs ssh desktop:
+apply update secrets backup restore hermes status logs ssh desktop monitor:
 	@.venv/bin/python host/control.py $@
 
-access:
-	@.venv/bin/python host/approval.py install
-
-workspace: access
+workspace:
 	@.venv/bin/python host/workspace.py

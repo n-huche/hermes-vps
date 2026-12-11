@@ -2,24 +2,24 @@
 set -Eeuo pipefail
 umask 077
 state=/var/lib/hermes-infra
+# Wait for a running transaction instead of losing the slot. Transactions call this with --under-lock.
 if [[ ${1:-} != --under-lock ]]; then
-    exec flock -n -E 75 /run/lock/hermes-infra.lock "$0" --under-lock "${1:-periodic}"
+    exec flock -w 1800 -E 75 /run/lock/hermes-infra.lock "$0" --under-lock "${1:?}"
 fi
 purpose=${2:?}
 case "$purpose" in periodic|manual|migration|pre-update|post-update|pre-restore|post-restore) ;; *) exit 64 ;; esac
-if [[ $purpose == periodic && -f /run/hermes-manual ]]; then purpose=manual; fi
-# EnvironmentFile contains literal values. Do not evaluate the configuration as shell.
-for conf in /etc/hermes-infra/{r2.env,backup.conf}; do
-    while IFS='=' read -r name value; do
-        case "$name" in AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|R2_ENDPOINT|R2_BUCKET|R2_REGION|R2_PREFIX) export "$name=$value";; *) exit 65;; esac
-    done < "$conf"
-done
+# The file contains literal values. Do not evaluate it as shell.
+while IFS='=' read -r name value; do
+    case "$name" in AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|R2_ENDPOINT|R2_BUCKET|R2_REGION|R2_PREFIX) export "$name=$value";; *) exit 65;; esac
+done < /etc/hermes-infra/r2.env
 if ! image=$(docker container inspect --format '{{.Image}}' hermes 2>/dev/null); then image=$(cat "$state/image"); fi
 test -s /srv/hermes/data/config.yaml
 available=$(df -PB1 /var/tmp/hermes-infra | awk 'NR==2 {print $4}')
 used=$(du -sb /srv/hermes/data | cut -f1)
 (( available > 2 * used + 16777216 )) || { echo 'Espaço de backup insuficiente' >&2; exit 1; }
 find /var/tmp/hermes-infra -mindepth 1 -maxdepth 1 -type d -user root -name 'backup.????????' -mmin +1440 -exec rm -r -- {} +
+# Data displaced by a restore is kept as long as R2 keeps the pre-restore backup.
+find /srv/hermes -mindepth 1 -maxdepth 1 -type d -user 10000 -name 'previous-????????' -mtime +30 -exec rm -r -- {} +
 work=$(mktemp -d /var/tmp/hermes-infra/backup.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 trap 'exit 130' INT TERM HUP

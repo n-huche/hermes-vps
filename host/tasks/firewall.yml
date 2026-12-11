@@ -1,34 +1,5 @@
-- ansible.builtin.apt:
-    name: ufw
-- ansible.builtin.lineinfile:
-    path: /etc/default/ufw
-    regexp: '^IPV6='
-    line: IPV6=yes
-- community.general.ufw:
-    rule: allow
-    interface_in: tailscale0
-    port: '22'
-    proto: tcp
-- community.general.ufw:
-    rule: allow
-    port: '41641'
-    proto: udp
-- name: Bloquear SSH nas interfaces restantes inclusive com regras antigas
-  community.general.ufw:
-    rule: deny
-    port: '22'
-    proto: tcp
-    insert: 2
-- community.general.ufw:
-    direction: incoming
-    policy: deny
-- community.general.ufw:
-    direction: outgoing
-    policy: allow
-- community.general.ufw:
-    state: enabled
-# Docker and Tailscale can accept traffic before UFW's filter chains. An independent
-# inet hook covers both locally originated and forwarded traffic on the private interface.
+# A single nftables table filters inbound traffic and connections the VPS starts toward the
+# tailnet. Docker and Tailscale keep their own chains; a packet must pass every base chain.
 - ansible.builtin.apt:
     name: nftables
 - ansible.builtin.file:
@@ -36,14 +7,25 @@
     state: directory
     owner: root
     mode: '0700'
-- name: Restringir novas conexões para a tailnet sem interromper respostas SSH
+- name: Definir a política de entrada e de saída para a tailnet
   ansible.builtin.copy:
-    dest: /etc/hermes-infra/tailnet-egress.nft
+    dest: /etc/hermes-infra/firewall.nft
     mode: '0644'
     validate: /usr/sbin/nft -c -f %s
     content: |
       destroy table inet hermes_egress
-      table inet hermes_egress {
+      destroy table inet hermes
+      table inet hermes {
+        chain input {
+          type filter hook input priority filter; policy drop;
+          ct state vmap { established : accept, related : accept, invalid : drop }
+          iifname "lo" accept
+          meta l4proto { icmp, ipv6-icmp } accept
+          udp sport 67 udp dport 68 accept
+          ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
+          iifname "tailscale0" tcp dport 22 accept
+          udp dport 41641 accept
+        }
         chain private_new {
           ip daddr 100.100.100.100 meta l4proto { tcp, udp } th dport 53 return
           ip6 daddr fd7a:115c:a1e0::53 meta l4proto { tcp, udp } th dport 53 return
@@ -61,23 +43,48 @@
           oifname "tailscale0" ct state new jump private_new
         }
       }
-  register: outbound_policy
+  register: policy
 - ansible.builtin.copy:
-    dest: /etc/systemd/system/hermes-tailnet-egress.service
+    dest: /etc/systemd/system/hermes-firewall.service
     mode: '0644'
     content: |
       [Unit]
-      Description=Restringir conexões iniciadas pela VPS para a tailnet
-      Before=tailscaled.service docker.service
+      Description=Firewall nftables do Hermes VPS
+      DefaultDependencies=no
+      Wants=network-pre.target
+      Before=network-pre.target shutdown.target tailscaled.service docker.service
+      Conflicts=shutdown.target
       [Service]
       Type=oneshot
       RemainAfterExit=yes
-      ExecStart=/usr/sbin/nft -f /etc/hermes-infra/tailnet-egress.nft
+      ExecStart=/usr/sbin/nft -f /etc/hermes-infra/firewall.nft
       [Install]
-      WantedBy=multi-user.target
-  register: outbound_unit
+      WantedBy=sysinit.target
+  register: unit
+# The table above replaced UFW and the previous egress-only unit; reload it while that unit exists.
+- ansible.builtin.stat:
+    path: /etc/systemd/system/hermes-tailnet-egress.service
+  register: previous_unit
+- ansible.builtin.systemd_service:
+    name: hermes-firewall.service
+    daemon_reload: "{{ unit.changed }}"
+    enabled: true
+    state: "{{ 'restarted' if policy.changed or unit.changed or previous_unit.stat.exists else 'started' }}"
 - ansible.builtin.systemd_service:
     name: hermes-tailnet-egress.service
-    daemon_reload: "{{ outbound_unit.changed }}"
-    enabled: true
-    state: "{{ 'restarted' if outbound_policy.changed or outbound_unit.changed else 'started' }}"
+    enabled: false
+  when: previous_unit.stat.exists
+- ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: [/etc/systemd/system/hermes-tailnet-egress.service, /etc/hermes-infra/tailnet-egress.nft]
+# Purging the package leaves its loaded chains in place; disable flushes them first.
+- ansible.builtin.stat:
+    path: /usr/sbin/ufw
+  register: ufw
+- ansible.builtin.command: ufw --force disable
+  when: ufw.stat.exists
+- ansible.builtin.apt:
+    name: ufw
+    state: absent
+    purge: true

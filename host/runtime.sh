@@ -7,20 +7,39 @@ data=/srv/hermes/data
 ops=/usr/local/lib/hermes-infra
 compose=(docker compose -f /srv/hermes/compose.yml)
 op=${1:?}; shift
+active() { [[ -f $state/active && ! -f $state/inhibit ]]; }
 if [[ $op == manual ]]; then
-    exec flock -n -E 75 /run/lock/hermes-manual.lock "$0" request-service
-fi
-if [[ $op == request-service ]]; then
-    touch /run/hermes-manual
-    trap 'rm -f /run/hermes-manual' EXIT
-    systemctl start hermes-backup.service
-    test "$(systemctl show -p Result --value hermes-backup.service)" = success
+    # The unit waits for the transaction lock and reports its real result.
+    systemctl start hermes-backup@manual.service
     cat "$state/last.json"
     exit
 fi
+cli_args() {
+    if [[ ${1:-} == -p || ${1:-} == --profile ]]; then
+        [[ ${2:-} =~ ^[a-zA-Z0-9_-]+$ ]] || exit 64
+        sub=${3:-}
+    else
+        sub=${1:-}
+    fi
+    case "$sub" in
+        --version|--help) ;;
+        backup|import|update|gateway|service|dashboard|web|uninstall|-*|help-all)
+            echo 'Use o fluxo administrado de operação.' >&2; exit 64;;
+    esac
+    ttyargs=(); [[ ! -t 0 ]] || ttyargs=(-it)
+}
+if [[ $op == cli ]]; then
+    cli_args "$@"
+    # The running gateway owns the data; a session in it must not block backups.
+    if active; then
+        exec docker exec "${ttyargs[@]}" --user 10000 -e HOME=/opt/data hermes /opt/hermes/.venv/bin/hermes "$@"
+    fi
+fi
 if [[ $op != locked ]]; then exec flock -n -E 75 /run/lock/hermes-infra.lock "$0" locked "$op" "$@"; fi
 op=${1:?}; shift
-tag=nousresearch/hermes-agent:latest
+# compose.yml pins the image by digest. Only a changed pin updates Hermes.
+ref=$("${compose[@]}" config --images)
+[[ $ref =~ ^nousresearch/hermes-agent@sha256:[0-9a-f]{64}$ ]]
 image=$(cat "$state/image" 2>/dev/null || true)
 admin_run() {
     local home=$1 entry=$2; shift 2
@@ -55,7 +74,7 @@ stop_agent() {
 }
 start_agent() {
     test -s "$data/config.yaml" && test ! -f "$state/restore-pending" || return 1
-    test "$(docker image inspect -f '{{.Id}}' "$tag")" = "$image"
+    test "$(docker image inspect -f '{{.Id}}' "$ref")" = "$image"
     if [[ -f "$data/.env" && ! -L "$data/.env" ]] &&
         timeout 5s setpriv --reuid=10000 --regid=10000 --clear-groups \
             grep -Fxqm1 'HERMES_DASHBOARD=1' "$data/.env"; then
@@ -71,7 +90,6 @@ start_agent() {
         if check_gateway >/dev/null 2>&1; then
             rm -f "$state/inhibit"
             [[ -f "$state/active" ]] || touch "$state/active"
-            rm -f "$state/fresh-setup"
             systemctl enable --now hermes-backup.timer
             return
         fi
@@ -83,19 +101,20 @@ start_agent() {
 }
 backup() { /usr/local/bin/hermes-backup --under-lock "$1"; }
 case "$op" in
-restart-gateway)
-    test -f "$state/active" && test ! -e "$state/inhibit" && test ! -e "$state/restore-pending" || exit 1
-    docker restart --time 90 hermes >/dev/null
-    start_agent
+resolve)
+    # Report the current digest of the stable channel. The running gateway is untouched.
+    docker pull --quiet nousresearch/hermes-agent:latest >/dev/null
+    docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' nousresearch/hermes-agent:latest |
+        grep -Exm1 'nousresearch/hermes-agent@sha256:[0-9a-f]{64}'
     ;;
 prepare)
     # Keep the old container and image ID available until pre-update is confirmed.
     free=$(df -PB1 /var/lib | awk 'NR==2 {print $4}')
     (( free > 2147483648 )) || { echo 'Espaço insuficiente para preparar imagem' >&2; exit 1; }
     "${compose[@]}" pull --quiet
-    new=$(docker image inspect -f '{{.Id}}' "$tag")
+    new=$(docker image inspect -f '{{.Id}}' "$ref")
     running=$(docker inspect -f '{{.Image}}' hermes 2>/dev/null || true)
-    if [[ -f "$state/active" && ! -f "$state/inhibit" && ${1:-} != restore ]]; then
+    if active && [[ ${1:-} != restore ]]; then
         if [[ $new != "$running" ]]; then
             backup pre-update
             stop_agent
@@ -153,15 +172,10 @@ for db in root.rglob("*.db"):
 ' >/dev/null
     # Atomic exchange on a single filesystem. Retain displaced user data outside the bind mount.
     previous="/srv/hermes/previous-${work##*.}"
-    mv "$work/data" "$previous"
-    python3 - "$previous" "$data" <<'PYCODE'
-import ctypes, os, sys
-lib=ctypes.CDLL(None,use_errno=True)
-if lib.renameat2(-100,os.fsencode(sys.argv[1]),-100,os.fsencode(sys.argv[2]),2):
-    raise OSError(ctypes.get_errno(),"renameat2")
-PYCODE
-    rmdir "$previous" 2>/dev/null || true
-    touch "$state/restored"; rm -f "$state/active" "$state/restore-pending" "$state/fresh-setup" "$state/update-pending"
+    mv -T "$work/data" "$previous"
+    mv --exchange -T "$previous" "$data"
+    if ! rmdir "$previous" 2>/dev/null; then touch "$previous"; fi
+    touch "$state/restored"; rm -f "$state/active" "$state/restore-pending" "$state/update-pending"
     echo 'Importado e validado. Gateway e timer suspensos.'
     ;;
 drain)
@@ -178,41 +192,26 @@ activate)
     backup post-restore
     ;;
 cli)
-    cli_args=("$@")
-    if [[ ${1:-} == -p || ${1:-} == --profile ]]; then
-        [[ ${2:-} =~ ^[a-zA-Z0-9_-]+$ ]] || exit 64
-        shift 2
-    fi
-    case "${1:-}" in
-        --version|--help) ;;
-        backup|import|update|gateway|service|dashboard|web|uninstall|-*|help-all)
-            echo 'Use o fluxo administrado de operação.' >&2; exit 64;;
-    esac
-    ttyargs=(); [[ ! -t 0 ]] || ttyargs=(-it)
-    if [[ -f "$state/active" && ! -f "$state/inhibit" ]]; then
-        exec docker exec "${ttyargs[@]}" --user 10000 -e HOME=/opt/data hermes /opt/hermes/.venv/bin/hermes "${cli_args[@]}"
-    fi
+    cli_args "$@"
     network=(--network none)
-    case "${1:-}" in
+    case "$sub" in
         setup) if [[ ! -f "$state/restored" && ! -f "$state/inhibit" ]]; then network=(); fi;;
         status|--version|--help|version|doctor|model|models|config|skills|sessions|tools|profile|auth) ;;
         *) echo 'Candidata isolada' >&2; exit 64;;
     esac
     docker run --rm "${ttyargs[@]}" "${network[@]}" --user 10000:10000 -e HOME=/opt/data \
-        -v "$data:/opt/data" --entrypoint /opt/hermes/.venv/bin/hermes "$image" "${cli_args[@]}"
-    if [[ ${1:-} == setup && ! -f "$state/restored" && ! -f "$state/inhibit" && -s "$data/config.yaml" ]]; then
-        touch "$state/fresh-setup"
-    fi
+        -v "$data:/opt/data" --entrypoint /opt/hermes/.venv/bin/hermes "$image" "$@"
     ;;
 status)
     echo "Alvo $(hostname); Docker $(docker version -f '{{.Server.Version}}'); Compose $(docker compose version --short)"
     tailscale status --json | python3 -c 'import sys,json;x=json.load(sys.stdin);s=x["Self"];print(x["BackendState"],s["ID"],s["DNSName"])'
-    echo "Imagem $image"
+    echo "Imagem $ref"
     if [[ -n "$image" ]]; then admin_run "$data" /opt/hermes/.venv/bin/hermes --version 2>/dev/null | sed -n '1p'; fi
     degraded=0
-    if [[ -f "$state/active" && ! -f "$state/inhibit" ]]; then
+    if active; then
         check_gateway >/dev/null 2>&1 && echo 'Gateway operacional' || { echo 'Gateway degradado'; degraded=1; }
         systemctl is-active --quiet hermes-backup.timer || degraded=1
+        [[ $(docker inspect -f '{{.Image}}' hermes) == "$image" ]] || { echo 'Imagem em execução difere da registrada'; degraded=1; }
     else echo 'Candidata inativa'; fi
     systemctl list-timers --all hermes-backup.timer --no-pager
     df -h /srv/hermes | tail -1

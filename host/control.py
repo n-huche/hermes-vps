@@ -29,25 +29,16 @@ os.umask(0o077)
 LOCAL = Path.home() / ".config/hermes-vps"
 LOCAL.mkdir(mode=0o700, parents=True, exist_ok=True)
 VENV = ROOT / ".venv/bin"
-INV = yaml.safe_load(Path("host/inventory.yml").read_text())["all"]
+INVENTORY = Path("host/inventory.yml")
+INV = yaml.safe_load(INVENTORY.read_text())["all"]
 CFG = INV["vars"]
 TAG, NAME = CFG["tailscale_tag"], CFG["tailscale_hostname"]
 IDENTITY = Path(
-    os.environ.get("SSH_KEY")
-    or next(
-        (
-            p
-            for p in (
-                Path.home() / ".ssh" / n
-                for n in ("hermes-vps-control", "hermes-vps", "hermes-infra")
-            )
-            if p.exists()
-        ),
-        Path.home() / ".ssh/hermes-infra",
-    )
+    os.environ.get("SSH_KEY") or Path.home() / ".ssh/hermes-vps-control"
 ).expanduser()
 AGE = Path(os.environ.get("AGE_KEY") or LOCAL / "backup.key").expanduser()
 RUNTIME = "/usr/local/lib/hermes-infra/runtime"
+IMAGE = re.compile(r"nousresearch/hermes-agent@sha256:[0-9a-f]{64}")
 SSH = [
     "ssh",
     "-o",
@@ -66,6 +57,16 @@ SSH = [
     str(IDENTITY),
 ]
 VAULT = Path("host/secrets.yml")
+AGENTS = Path.home() / "Library/LaunchAgents"
+DESKTOP_LABEL = "ai.hermes.vps-desktop"
+DESKTOP_PLIST = AGENTS / (DESKTOP_LABEL + ".plist")
+MONITOR_LABEL = "ai.hermes.vps-health"
+AGENT_PATH = "/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin"
+NOTIFY = """
+on run argv
+    display notification (item 1 of argv) with title "Hermes VPS"
+end run
+"""
 
 
 def run(args, **kwargs):
@@ -87,6 +88,23 @@ def name(value):
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}", value):
         raise ValueError("Nome de alvo inválido")
     return value
+
+
+def install_agent(label, job, restart=False):
+    """Load a LaunchAgent in the operator's session, replacing a different definition."""
+    plist = AGENTS / (label + ".plist")
+    domain = "gui/" + str(os.getuid())
+    service = domain + "/" + label
+    loaded = subprocess.run(["launchctl", "print", service], capture_output=True).returncode == 0
+    if restart or not plist.exists() or plistlib.loads(plist.read_bytes()) != job:
+        if loaded:
+            run(["launchctl", "bootout", service])
+            loaded = False
+        plist.parent.mkdir(exist_ok=True, parents=True)
+        atomic(plist, plistlib.dumps(job).decode())
+    if not loaded:
+        run(["launchctl", "bootstrap", domain, plist])
+    return service
 
 
 def ts_call(path, body=None, method=None):
@@ -206,38 +224,6 @@ def play(path, host, user, alias=None):
     )
 
 
-@contextlib.contextmanager
-def exclusive(access, sudo=True):
-    # Keep stdin open for the duration of the transaction. SSH disconnect releases flock.
-    argv = (["sudo", "-n"] if sudo else []) + [
-        "flock",
-        "-n",
-        "-E",
-        "75",
-        "/run/lock/hermes-control.lock",
-        "sh",
-        "-c",
-        "echo locked; cat >/dev/null",
-    ]
-    with subprocess.Popen(
-        access + [shlex.join(argv)],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-    ) as proc:
-        try:
-            if proc.stdout.readline() != b"locked\n":
-                raise RuntimeError(
-                    "Outra administração está em andamento ou a sessão falhou"
-                )
-            yield
-            if proc.poll() is not None:
-                raise RuntimeError("O lock remoto foi perdido")
-        finally:
-            proc.stdin.close()
-            proc.wait(timeout=15)
-
-
 def bootstrap(host, user):
     host = str(ipaddress.ip_address(host))
     # Reapplying HOST after public SSH closed uses the pinned private route.
@@ -256,8 +242,7 @@ def bootstrap(host, user):
             except (ValueError, subprocess.CalledProcessError):
                 pass
     access = SSH + [name(user) + "@" + host]
-    with exclusive(access, sudo=(user != "root")):
-        play("host/bootstrap.yml", host, name(user))
+    play("host/bootstrap.yml", host, name(user))
     s = json.loads(output(access + ["tailscale status --json"]))["Self"]
     d = device(s["ID"])
     ip = s["TailscaleIPs"][0]
@@ -326,7 +311,8 @@ def reader_env():
     return env
 
 
-def restore(b, selector):
+def authorize_replace(b):
+    # Runs before prepare, which records the pinned image for the import.
     populated = output(
         ssh(
             b,
@@ -348,6 +334,11 @@ def restore(b, selector):
             "Dados existentes. Para autorizar backup prévio e troca: REPLACE_DATA="
             + b["id"]
         )
+    return replace
+
+
+def restore(b, selector):
+    replace = authorize_replace(b)
     env = reader_env()
     with tempfile.TemporaryDirectory(prefix="hermes-restore-") as work:
         archive = Path(work) / "state.zip"
@@ -383,10 +374,6 @@ def primary_nodes(rows):
     return [d for d in rows if d["name"].split(".")[0] == NAME]
 
 
-DESKTOP_LABEL = "ai.hermes.vps-desktop"
-DESKTOP_PLIST = Path.home() / "Library/LaunchAgents" / (DESKTOP_LABEL + ".plist")
-
-
 def connect_desktop(b):
     fqdn = name(verify(b)["DNSName"].rstrip("."))
     if fqdn.split(".")[0] != NAME:
@@ -409,17 +396,7 @@ def connect_desktop(b):
             *target_args[1:]]
     job = dict(Label=DESKTOP_LABEL, ProgramArguments=args, RunAtLoad=True,
                KeepAlive=True, ThrottleInterval=5)
-    domain = "gui/" + str(os.getuid())
-    service = domain + "/" + DESKTOP_LABEL
-    loaded = subprocess.run(["launchctl", "print", service], capture_output=True).returncode == 0
-    if not DESKTOP_PLIST.exists() or plistlib.loads(DESKTOP_PLIST.read_bytes()) != job:
-        if loaded:
-            run(["launchctl", "bootout", service])
-            loaded = False
-        DESKTOP_PLIST.parent.mkdir(exist_ok=True, parents=True)
-        atomic(DESKTOP_PLIST, plistlib.dumps(job).decode())
-    if not loaded:
-        run(["launchctl", "bootstrap", domain, DESKTOP_PLIST])
+    service = install_agent(DESKTOP_LABEL, job)
     for _ in range(30):
         try:
             pid = re.search(r"^\s*pid = (\d+)$", output(["launchctl", "print", service]), re.M)
@@ -497,61 +474,53 @@ def activate(b):
         binding_path(identity(old[0])).unlink(missing_ok=True)
 
 
-def backup_mac():
-    identity_file = Path(os.environ.get("AGE_KEY") or AGE)
-    recipient = Path("backup/recipient.pub")
-    if output(["age-keygen", "-y", identity_file]) != recipient.read_text().strip():
-        raise ValueError("Destinatário público e identidade de recuperação divergem")
-    version_output = output(["hermes", "--version"])
-    version = re.search(r"Hermes Agent v([0-9.]+)", version_output)
-    install = re.search(r"^Install directory: (.+)$", version_output, re.M)
-    if not version or not install:
-        raise ValueError("A instalação nativa não informou sua versão e diretório")
-    revision = subprocess.run(
-        ["git", "-C", install[1], "rev-parse", "HEAD"], capture_output=True, text=True
-    )
-    if revision.returncode:
-        raise ValueError("Identificação imutável da instalação de origem indisponível")
-    with tempfile.TemporaryDirectory(prefix="hermes-seed-") as work:
-        archive = Path(work) / "state.zip"
-        start = time.monotonic()
-        run(
-            ["hermes", "backup", "--output", archive],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        duration = round(time.monotonic() - start, 2)
-        env = {
-            **os.environ,
-            **{k.upper(): v for k, v in CFG.items() if k.startswith("r2_")},
-            "AWS_ACCESS_KEY_ID": secrets()["R2_WRITER_ACCESS_KEY_ID"],
-            "AWS_SECRET_ACCESS_KEY": secrets()["R2_WRITER_SECRET_ACCESS_KEY"],
-        }
-        record = json.loads(
-            output(
-                [
-                    VENV / "python",
-                    "backup/store.py",
-                    "upload",
-                    archive,
-                    recipient,
-                    version[1],
-                    "git:" + revision.stdout.strip(),
-                    "mac",
-                    "migration",
-                ],
-                env=env,
-            )
-        )
-        print(json.dumps(dict(record, export_seconds=duration)))
+def pin_image(b):
+    ref = output(ssh(b, "sudo", "-n", RUNTIME, "resolve"))
+    if not IMAGE.fullmatch(ref):
+        raise ValueError("Digest do canal estável inválido")
+    text = INVENTORY.read_text()
+    pinned, count = re.subn(r"(?m)^(\s*hermes_image:\s*)\S+$", lambda m: m[1] + ref, text)
+    if count != 1:
+        raise ValueError("hermes_image ausente ou repetido no inventário")
+    if pinned == text:
+        print("A imagem fixada já é a atual do canal estável", flush=True)
+        return
+    atomic(INVENTORY, pinned)
+    INVENTORY.chmod(0o644)
+    print("Imagem fixada", ref, "- faça commit do inventário após a verificação", flush=True)
+
+
+def check():
+    # Hourly LaunchAgent. A Mac outside the tailnet has nothing to report.
+    try:
+        if json.loads(output(["tailscale", "status", "--json"]))["BackendState"] != "Running":
+            return
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError):
+        return
+    try:
+        ok = subprocess.run(ssh(target(), "sudo", "-n", RUNTIME, "status"),
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, timeout=300).returncode == 0
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        ok = False
+    if not ok:
+        subprocess.run(["/usr/bin/osascript", "-e", NOTIFY,
+                        "Backup atrasado, gateway degradado ou VPS inacessível. Execute make status."])
 
 
 def main(op):
-    if op == "backup" and os.environ.get("SOURCE") == "mac":
-        backup_mac()
-        return
     if op == "secrets":
         run([VENV / "ansible-vault", "edit" if VAULT.exists() else "create", VAULT])
+        return
+    if op == "check":
+        check()
+        return
+    if op == "monitor":
+        job = dict(Label=MONITOR_LABEL, RunAtLoad=True, StartInterval=3600,
+                   ProgramArguments=[str(VENV / "python"), str(ROOT / "host/control.py"), "check"],
+                   EnvironmentVariables={"PATH": AGENT_PATH, "SSH_KEY": str(IDENTITY)})
+        install_agent(MONITOR_LABEL, job)
+        print("Verificação horária instalada:", MONITOR_LABEL)
         return
     b = (
         bootstrap(os.environ["HOST"], os.environ.get("BOOT_USER") or "root")
@@ -559,62 +528,35 @@ def main(op):
         else target()
     )
     print("Alvo", b["id"], b["host"], flush=True)
-    with (
-        exclusive(ssh(b))
-        if op in ("apply", "restore", "hermes", "backup")
-        else contextlib.nullcontext()
-    ):
-        operate(op, b)
+    operate(op, b)
 
 
 def operate(op, b):
+    if op == "update":
+        pin_image(b)
+        op = "apply"
     if op == "apply":
         play("host/configure.yml", b["host"], "admin", b["id"])
         play("hermes/deploy.yml", b["host"], "admin", b["id"])
         selector = os.environ.get("RESTORE")
+        if selector:
+            authorize_replace(b)
         remote(b, "prepare", "restore" if selector else "normal")
-        drain_id = os.environ.get("DRAIN_ID")
-        if os.environ.get("ACTIVATE") == b["id"] and not os.environ.get("FENCED"):
-            drain_id = drain_id or os.environ.get("REPLACE_ID")
-        if selector and drain_id:
-            old_id = name(drain_id)
-            if (
-                old_id == b["id"]
-                or identity(device(old_id)) != old_id
-                or device(old_id)["name"].split(".")[0] != NAME
-            ):
-                raise ValueError("Origem de migração inválida")
-            old = json.loads(binding_path(old_id).read_text())
-            verify(old)
-            with exclusive(ssh(old)):
-                remote(old, "drain")
-                record = json.loads(
-                    output(ssh(old, "sudo", "cat", "/var/lib/hermes-infra/last.json"))
-                )
-            if record["purpose"] != "migration":
-                raise ValueError("Backup final ausente")
-            selector = record["object"]
-            os.environ["FENCED"] = old_id
         if selector:
             restore(b, selector)
-        if not selector and not os.environ.get("ACTIVATE"):
-            fresh = subprocess.run(
-                ssh(b, "sudo", "test", "-f", "/var/lib/hermes-infra/fresh-setup")
-            )
-            if fresh.returncode == 0 and not [
-                d
-                for d in devices()
-                if TAG in d.get("tags", []) and identity(d) != b["id"]
-            ]:
-                os.environ["ACTIVATE"] = b["id"]
         if os.environ.get("ACTIVATE") or selector:
             activate(b)
     elif op == "restore":
+        authorize_replace(b)
         remote(b, "prepare", "restore")
         restore(b, os.environ.get("BACKUP") or "latest")
         activate(b)
     elif op == "backup":
-        remote(b, "manual")
+        stop = os.environ.get("STOP")
+        if stop and stop != b["id"]:
+            raise ValueError("STOP deve conter o ID verificado desta máquina")
+        # STOP: final backup with the gateway stopped and its restart and timer disabled.
+        remote(b, "drain" if stop else "manual")
     elif op == "status":
         remote(b, "status")
     elif op == "desktop":
@@ -645,7 +587,7 @@ def operate(op, b):
                 return
             exists.check_returncode()
         cmd = (
-            ["journalctl", "-u", "hermes-backup.service", "-n", "60", "--no-pager"]
+            ["journalctl", "-u", "hermes-backup@*", "-n", "60", "--no-pager"]
             if os.environ.get("SERVICE") == "backup"
             else ["docker", "logs", "--tail", "60"]
         )
@@ -664,13 +606,13 @@ if __name__ == "__main__":
     try:
         op = sys.argv[1]
         with contextlib.ExitStack() as stack:
-            if op in ("secrets", "apply", "restore", "backup", "hermes", "desktop"):
+            # One administrator at a time. The host lock still serializes each transaction.
+            if op in ("secrets", "apply", "update", "restore", "backup", "desktop", "monitor"):
                 lock = stack.enter_context((LOCAL / "operation.lock").open("a"))
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            if (
-                op in ("apply", "restore", "secrets")
-                or (op == "backup" and os.environ.get("SOURCE") == "mac")
-            ) and not os.environ.get("ANSIBLE_VAULT_PASSWORD_FILE"):
+            if op in ("apply", "update", "restore", "secrets") and not os.environ.get(
+                "ANSIBLE_VAULT_PASSWORD_FILE"
+            ):
                 result = subprocess.run(
                     [
                         "security",
