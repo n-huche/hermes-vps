@@ -37,7 +37,8 @@ manual)
 logs)
     follow=(); [[ ${2:-} != follow ]] || follow=(-f)
     case "${1:-}" in
-        backup) exec journalctl -u 'hermes-backup@*' -n 60 --no-pager "${follow[@]}";;
+        # Transactions run their backups inline; only these two instances go through systemd.
+        backup) exec journalctl -u hermes-backup@periodic -u hermes-backup@manual -n 60 --no-pager "${follow[@]}";;
         gateway)
             docker container inspect hermes >/dev/null 2>&1 || {
                 echo 'Gateway ainda não implantado. SERVICE=backup consulta o journal.'; exit 0; }
@@ -123,6 +124,12 @@ start_agent() {
     return 1
 }
 backup() { /usr/local/bin/hermes-backup --under-lock "$1"; }
+# The first healthy start on a new image is confirmed by a backup; the old image is then unused.
+finish_update() {
+    backup post-update
+    rm "$state/update-pending"
+    docker image prune --all --force >/dev/null || echo 'Imagem antiga não removida' >&2
+}
 case "$op" in
 resolve)
     # Report the current digest of the stable channel. The running gateway is untouched.
@@ -152,7 +159,7 @@ prepare)
         fi
         remember_image "$new"
         start_agent
-        if [[ -f "$state/update-pending" ]]; then backup post-update; rm "$state/update-pending"; fi
+        if [[ -f "$state/update-pending" ]]; then finish_update; fi
     else
         remember_image "$new"
     fi
@@ -220,7 +227,7 @@ activate)
     start_agent
     # An update that failed after migrating the data is confirmed by its first healthy start.
     if [[ -f "$state/update-pending" ]]; then
-        backup post-update; rm "$state/update-pending"
+        finish_update
     else
         backup post-restore
     fi
@@ -238,7 +245,7 @@ cli)
         -v "$data:/opt/data" --entrypoint /opt/hermes/.venv/bin/hermes "$image" "$@"
     ;;
 status)
-    echo "Alvo $(hostname); Docker $(docker version -f '{{.Server.Version}}'); Compose $(docker compose version --short)"
+    echo "Docker $(docker version -f '{{.Server.Version}}'); Compose $(docker compose version --short)"
     tailscale status --json | python3 -c 'import sys,json;x=json.load(sys.stdin);s=x["Self"];print(x["BackendState"],s["ID"],s["DNSName"])'
     echo "Imagem $ref"
     degraded=0
@@ -252,6 +259,7 @@ status)
     else echo 'Candidata inativa'; fi
     systemctl list-timers --all hermes-backup.timer --no-pager
     df -h /srv/hermes | tail -1
+    if [[ -f /run/reboot-required ]]; then echo 'Atualização de segurança pede reinício: automático às 07:30 UTC'; fi
     python3 - "$state/last.json" <<'PY' || degraded=1
 import datetime as dt, json, sys
 from pathlib import Path

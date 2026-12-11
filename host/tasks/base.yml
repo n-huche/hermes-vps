@@ -1,9 +1,20 @@
 - name: Instalar utilitários do host
   ansible.builtin.apt:
-    name: [sudo, ca-certificates, curl, openssh-server, python3, tzdata]
+    name: [sudo, ca-certificates, curl, openssh-server, python3, tzdata, unattended-upgrades]
     update_cache: true
     cache_valid_time: 86400
     state: present
 - name: Configurar horário UTC
   community.general.timezone:
     name: Etc/UTC
+# Debian and Tailscale update by themselves. Docker changes only when the operator decides.
+- name: Atualizar Debian e Tailscale sozinho e reiniciar entre backups quando pedirem
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/52hermes-upgrades
+    mode: '0644'
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+      Unattended-Upgrade::Origins-Pattern { "origin=Tailscale,codename=${distro_codename}"; };
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "07:30";

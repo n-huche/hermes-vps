@@ -44,13 +44,9 @@ REQUIRED_SECRETS = {
     "R2_WRITER_ACCESS_KEY_ID", "R2_WRITER_SECRET_ACCESS_KEY",
     "R2_READER_ACCESS_KEY_ID", "R2_READER_SECRET_ACCESS_KEY",
 }
-# The admin key comes from the repository unless SSH_KEY names another one.
-if os.environ.get("SSH_KEY"):
-    IDENTITY = Path(os.environ["SSH_KEY"]).expanduser()
-    PUBLIC_KEY = Path(str(IDENTITY) + ".pub")
-else:
-    IDENTITY = LOCAL / "admin_ssh"
-    PUBLIC_KEY = ROOT / "host/admin_ssh.pub"
+# The admin SSH key travels in the repository, encrypted with age.
+IDENTITY = LOCAL / "admin_ssh"
+PUBLIC_KEY = ROOT / "host/admin_ssh.pub"
 RUNTIME = "/usr/local/lib/hermes-infra/runtime"
 IMAGE = re.compile(r"nousresearch/hermes-agent@sha256:[0-9a-f]{64}")
 SSH = [
@@ -123,12 +119,18 @@ def install_agent(label, job):
 # Tailscale API
 
 
-@cache
-def secrets():
-    values = yaml.safe_load(output(["age", "-d", "-i", AGE, SECRETS]))
-    if not isinstance(values, dict) or set(values) != REQUIRED_SECRETS:
+def checked_secrets(text):
+    values = yaml.safe_load(text)
+    if not isinstance(values, dict) or set(values) != REQUIRED_SECRETS or not all(
+        isinstance(v, str) and v for v in values.values()
+    ):
         raise ValueError("host/secrets.age deve conter exatamente: " + " ".join(sorted(REQUIRED_SECRETS)))
     return values
+
+
+@cache
+def secrets():
+    return checked_secrets(output(["age", "-d", "-i", AGE, SECRETS]))
 
 
 def edit_secrets():
@@ -144,11 +146,7 @@ def edit_secrets():
         if plain.read_bytes() == before:
             print("Sem alterações")
             return
-        values = yaml.safe_load(plain.read_text())
-        if not isinstance(values, dict) or set(values) != REQUIRED_SECRETS or not all(
-            isinstance(v, str) and v for v in values.values()
-        ):
-            raise ValueError("Preencha exatamente: " + " ".join(sorted(REQUIRED_SECRETS)))
+        checked_secrets(plain.read_text())
         cipher = Path(work) / "secrets.age"
         run(["age", "-R", RECIPIENT, "-o", cipher, plain])
         os.replace(cipher, SECRETS)
@@ -331,8 +329,10 @@ def require_admin_key(access, host):
                          f"para o root")
 
 
-def bootstrap(host, user):
-    host = str(ipaddress.ip_address(host))
+def bootstrap():
+    """Verify the machine at HOST over public SSH and bring it into the tailnet."""
+    host = str(ipaddress.ip_address(os.environ["HOST"]))
+    user = os.environ.get("BOOT_USER") or "root"
     # Reapplying HOST after public SSH closed uses the pinned private route.
     for saved in bindings():
         if saved.get("initial") == host:
@@ -615,7 +615,7 @@ def check():
 def monitor():
     if not MAC:
         raise ValueError("A verificação horária usa launchd e só existe no macOS")
-    overrides = {k: str(v) for k, v in (("SSH_KEY", IDENTITY), ("AGE_KEY", AGE)) if os.environ.get(k)}
+    overrides = {"AGE_KEY": str(AGE)} if os.environ.get("AGE_KEY") else {}
     job = dict(Label=MONITOR_LABEL, RunAtLoad=True, StartInterval=3600,
                ProgramArguments=[str(VENV / "python"), str(ROOT / "host/control.py"), "check"],
                EnvironmentVariables={"PATH": AGENT_PATH, **overrides})
@@ -628,7 +628,7 @@ def recover():
     if not os.environ.get("HOST"):
         raise ValueError("Use make recover IP_DA_VPS_NOVA")
     fenced_node()
-    b = bootstrap(os.environ["HOST"], os.environ.get("BOOT_USER") or "root")
+    b = bootstrap()
     print("Alvo", b["id"], b["host"], flush=True)
     converge(b)
     restore(b, os.environ.get("BACKUP") or "latest")
@@ -661,8 +661,7 @@ def setup():
     if json.loads(output(["tailscale", "status", "--json"]))["BackendState"] != "Running":
         raise ValueError("Faça login na Tailscale com a conta da tailnet")
     secrets()
-    if not os.environ.get("SSH_KEY"):
-        admin_key()
+    admin_key()
     print("Máquina pronta para administrar a VPS")
 
 
@@ -678,11 +677,7 @@ def main(op):
     elif op == "recover":
         recover()
     else:
-        b = (
-            bootstrap(os.environ["HOST"], os.environ.get("BOOT_USER") or "root")
-            if op == "apply" and os.environ.get("HOST")
-            else target()
-        )
+        b = bootstrap() if op == "apply" and os.environ.get("HOST") else target()
         print("Alvo", b["id"], b["host"], flush=True)
         operate(op, b)
 
@@ -729,7 +724,7 @@ if __name__ == "__main__":
             if op in LOCKED:
                 lock = stack.enter_context((LOCAL / "operation.lock").open("a"))
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            if op not in ("setup", "secrets") and not os.environ.get("SSH_KEY"):
+            if op not in ("setup", "secrets"):
                 admin_key()
             main(op)
     except BlockingIOError:

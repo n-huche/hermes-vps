@@ -99,9 +99,9 @@ hermes/deploy.yml
 
 ## 6. Máquina do operador
 
-Dependências: Homebrew, Python 3.15 com as versões de `requirements.txt`, Ansible, OpenSSH da Apple, AWS CLI v2, age ≥ 1.4 e cliente Tailscale autenticado.
+Dependências: Python 3.12 ou mais recente (no macOS, o Homebrew instala o 3.15) com as versões de `requirements.txt`, Ansible, OpenSSH da Apple, AWS CLI v2, age ≥ 1.4 e cliente Tailscale autenticado.
 
-Material local: identidade age em `~/.config/hermes-vps/backup.key` (0600, ou `AGE_KEY`). Todo o resto é derivado: `make setup` e cada operação materializam a chave SSH em `~/.config/hermes-vps/admin_ssh` a partir de `host/admin_ssh.age` (ou usam `SSH_KEY`), e `~/.config/hermes-vps/` guarda `known_hosts` por ID Tailscale, vínculos `node-<ID>.json` e `operation.lock`. Uma máquina sem vínculo encontra o nó pela API da Tailscale e lê a chave SSH dele pelo endereço da tailnet, que o WireGuard autentica.
+Material local: identidade age em `~/.config/hermes-vps/backup.key` (0600, ou `AGE_KEY`). Todo o resto é derivado: `make setup` e cada operação materializam a chave SSH em `~/.config/hermes-vps/admin_ssh` a partir de `host/admin_ssh.age`, e `~/.config/hermes-vps/` guarda `known_hosts` por ID Tailscale, vínculos `node-<ID>.json` e `operation.lock`. Uma máquina sem vínculo encontra o nó pela API da Tailscale e lê a chave SSH dele pelo endereço da tailnet, que o WireGuard autentica.
 
 **Concorrência:** um administrador por vez. Operações que alteram estado tomam `operation.lock` na máquina do operador. No host, `/run/lock/hermes-infra.lock` serializa cada transação e o serviço de backup. Administrar a mesma VPS de duas máquinas ao mesmo tempo está fora do suportado.
 
@@ -125,6 +125,7 @@ Material local: identidade age em `~/.config/hermes-vps/backup.key` (0600, ou `A
 - **Plataforma:** Debian 13 trixie, amd64, systemd. O bootstrap recusa outra plataforma.
 - **Bootstrap** (`USER=root` ou usuário com sudo, pelo IP público): Python, utilitários, usuário `admin` com a chave do operador e sudo, Tailscale inscrito com auth key de uso único e tag, sem Tailscale SSH. O sshd ainda aceita a sessão inicial.
 - **Configure** (somente se a sessão chegou pelo IP Tailscale): sshd com `PermitRootLogin no`, sem senha nem keyboard-interactive, `AllowUsers admin`, firewall, Docker de repositório deb822 assinado, age 1.4 com checksum e artefatos de backup.
+- **Atualizações:** `unattended-upgrades` aplica as origens do Debian e do Tailscale todo dia. Quando um pacote cria `/run/reboot-required`, o host reinicia às 07:30 UTC, entre os backups das 06h e das 12h; o container volta pela política `unless-stopped` só se não estiver inibido. O Docker fica fora: muda só por decisão do operador.
 - **Firewall:** tabela `inet hermes`, carregada por `hermes-firewall.service` antes de `network-pre.target`, do Tailscale e do Docker.
   - Entrada com política drop. Aceita conexões estabelecidas, loopback, ICMP/ICMPv6, respostas DHCP/DHCPv6, TCP 22 somente pela `tailscale0` e UDP 41641.
   - Saída e encaminhamento para a `tailscale0`: conexões novas rejeitadas, exceto DNS do MagicDNS.
@@ -140,7 +141,7 @@ Identidade: o controlador cruza `Self.ID` da máquina com o `nodeId` da API, con
 
 - **Imagem:** `hermes/compose.yml` é um template que recebe `hermes_image`. O runtime lê a referência com `docker compose config --images` e recusa outro formato.
 - **Atualização:** `make apply` converge o host e garante a imagem fixada, sem buscar outra versão. `make update` executa `docker pull` do canal `latest` na VPS, grava o digest atual no inventário e roda o apply. O operador faz commit do inventário depois de verificar.
-- **Troca de imagem:** quando a imagem fixada difere da que está em execução, a sequência é backup `pre-update` com a imagem antiga, parada, ativação da nova e backup `post-update`. Se o backup pré falhar, a troca não acontece.
+- **Troca de imagem:** quando a imagem fixada difere da que está em execução, a sequência é backup `pre-update` com a imagem antiga, parada, ativação da nova e backup `post-update`. Depois desse backup, as imagens sem container são apagadas. Se o backup pré falhar, a troca não acontece.
 - **Container:** `gateway run`, `restart: unless-stopped`, logs json-file com 3×10 MB e somente o bind mount de dados. O backend do Desktop entra em `127.0.0.1:9119` quando `HERMES_DASHBOARD=1` está no `.env` do agente.
 - **Saúde:** PID vivo do gateway, `gateway_state == running` e nenhuma plataforma em `connecting`, `failed`, `disconnected` ou `error`. Se o gateway não ficar saudável em 120 s, o reinício automático e o timer são suspensos (`inhibit`).
 - **CLI** (`make hermes ARGS=…`): com o agente ativo, executa `docker exec` no container sem tomar o lock do host. Em uma candidata, roda em container temporário sem rede e só para comandos de consulta. `setup` tem rede apenas em instalação nova. `backup`, `import`, `update`, `gateway`, `service`, `dashboard`, `web` e `uninstall` passam pelos fluxos administrados.
@@ -200,7 +201,7 @@ Um restore interrompido deixa `restore-pending` e o agente inibido até recupera
 
 | Situação | Comandos |
 |---|---|
-| Instalação nova | `make apply HOST=IP USER=root` → `make hermes ARGS=setup` → `make apply TARGET=ID ACTIVATE=ID` |
+| Instalação nova | `make apply HOST=IP` → `make hermes ARGS=setup` → `make apply TARGET=ID ACTIVATE=ID` |
 | Converger | `make apply` |
 | Atualizar o Hermes | `make update`, verificar, commit do inventário |
 | Restaurar em produção | `make restore BACKUP=CHAVE REPLACE_DATA=ID ACTIVATE=ID` |
@@ -227,11 +228,11 @@ Um restore interrompido deixa `restore-pending` e o agente inibido até recupera
 | `desktop` | Instala ou verifica o túnel do Hermes Desktop |
 | `monitor` | Instala a verificação horária com notificação |
 
-Parâmetros: `HOST HOSTKEY USER TARGET BACKUP ARGS ACTIVATE FENCED REPLACE_DATA STOP FOLLOW SERVICE SSH_KEY AGE_KEY`, exportados como valores literais.
+Parâmetros: `HOST HOSTKEY USER TARGET BACKUP ARGS ACTIVATE FENCED REPLACE_DATA STOP FOLLOW SERVICE AGE_KEY`, exportados como valores literais.
 
 ## 17. Observabilidade e falhas
 
-`make status` retorna erro quando o gateway está degradado, o timer está inativo, a imagem em execução difere da registrada, não há backup confirmado ou o último tem mais de 12 h. O LaunchAgent `ai.hermes.vps-health` executa esse status a cada hora e notifica no macOS quando ele falha. Logs nativos e o journal são dados privados.
+`make status` retorna erro quando o gateway está degradado, o timer está inativo, a imagem em execução difere da registrada, não há backup confirmado ou o último tem mais de 12 h. Também informa, sem falhar, um reinício pendente. O LaunchAgent `ai.hermes.vps-health` executa esse status a cada hora e notifica no macOS quando ele falha. Logs nativos e o journal são dados privados.
 
 Falhas de rede, espaço, ZIP, age ou upload preservam os backups remotos e o marcador anterior e encerram com erro observável no journal.
 
@@ -254,6 +255,7 @@ Falhas de rede, espaço, ZIP, age ou upload preservam os backups remotos e o mar
 | Firewall | Uma tabela nftables própria, sem UFW |
 | Backup | ZIP nativo completo + age + AWS CLI + R2 |
 | Agendamento | systemd, a cada 6 h, independente do operador |
+| Atualizações do host | `unattended-upgrades` para Debian e Tailscale, reinício automático às 07:30 UTC; Docker manual |
 | Retenção | 30 dias no R2; `previous-*` locais por 30 dias |
 | Alerta | Verificação horária no macOS com notificação |
 | Concorrência | Um operador por vez; lock de kernel por transação no host |

@@ -1,6 +1,5 @@
 resources.md
 .venv/
-.runtime/
 __pycache__/
 *.pyc
 .DS_Store
@@ -14,7 +13,6 @@ __pycache__/
 *.pem
 *.db*
 *.sqlite*
-*vault-pass*
 *.swp
 *~
 !host/secrets.age

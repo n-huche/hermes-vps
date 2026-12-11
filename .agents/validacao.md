@@ -87,3 +87,19 @@ Uma VPS Debian 13 amd64 descartável (2 vCPUs, 3,9 GiB) recebeu primeiro o códi
 ## Limites
 
 A substituição planejada (`make backup STOP=ID`) e a ativação de uma VPS nova numa tailnet com a produção presente não foram ensaiadas de ponta a ponta. A VPS de teste nunca foi ativada pelo Tailscale. O gateway de teste com plataformas reais não foi iniciado, para não duplicar WhatsApp nem automações. As cadeias vazias do UFW permanecem na produção até o próximo reboot, sem efeito.
+
+# Atualizações automáticas e limpeza em 11 de dezembro de 2026
+
+## Ensaio em VPS de teste
+
+Uma VPS Debian 13 descartável recebeu primeiro o código anterior, com a imagem 0.23.6 e backups em `backups/test/`. Uma configuração mínima, sem plataformas nem credenciais, foi criada pela CLI da candidata. O gateway foi ativado direto pelo runtime, sem renomear o nó no Tailscale. Nesse estado, `make logs SERVICE=backup` falhou com "No data available".
+
+- **Código novo por cima, mesma imagem:** quatro tarefas mudaram (pacotes, `52hermes-upgrades`, artefatos e timer) sem recriar o container. A reaplicação reportou `changed=0`, e `make logs SERVICE=backup` respondeu `-- No entries --`.
+- **Troca de 0.23.6 para 1.0.1 em 2 min 51 s:** backup `pre-update` na imagem antiga, troca, backup `post-update` na nova e imagem antiga apagada (4,67 GB). A referência por digest continuou resolvendo, e a reaplicação seguinte não baixou a imagem de novo.
+- **`unattended-upgrade` real:** instalou os mesmos 19 pacotes de segurança pendentes na produção, incluindo kernel 6.12.121, libc e OpenSSL. O Docker não mudou e o Tailscale já estava na versão atual. O gateway seguiu rodando, e o reinício ficou agendado para 07:30 UTC. `make status` mostrou o aviso e saiu com 0.
+- **Reinício antecipado:** SSH privado de volta em cerca de 88 s e gateway em `running` logo depois. O firewall entrou em 4,3 s, antes do Tailscale (8,1 s) e do Docker (11,0 s), e o SSH público continuou fechado. Um `make status` segundos após a subida acusou gateway degradado porque a API local ainda conectava; o seguinte passou. A verificação horária pode notificar se cair nessa janela.
+- O backup manual e o journal da instância funcionaram. Ao final, o nó teve gateway, dados e writer apagados e saiu da tailnet. Os 5 objetos de teste ficam presos pelo Bucket Lock até cerca de 10/01/2027.
+
+## Produção
+
+`make apply` mudou as mesmas quatro tarefas, sem reiniciar o container. A chave antiga `hermes-vps` saiu do `authorized_keys` do root. As 19 atualizações pendentes ficaram para o timer do apt (06:55 UTC), com reinício às 07:30 UTC.

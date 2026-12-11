@@ -13,7 +13,7 @@ endif
 endif
 
 # Export literal values, including text that looks like a shell or Make expression.
-params := HOST HOSTKEY TARGET BACKUP ARGS ACTIVATE FENCED REPLACE_DATA STOP FOLLOW SERVICE SSH_KEY AGE_KEY
+params := HOST HOSTKEY TARGET BACKUP ARGS ACTIVATE FENCED REPLACE_DATA STOP FOLLOW SERVICE AGE_KEY
 $(foreach p,$(params),$(eval override export $(p) := $$(value $(p))))
 ifeq ($(origin USER),command line)
 override export BOOT_USER := $(value USER)
