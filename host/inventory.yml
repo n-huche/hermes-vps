@@ -7,7 +7,6 @@ all:
     r2_bucket: hermes-backup
     r2_region: auto
     r2_prefix: backups/hermes/
-    hermes_data_dir: /srv/hermes/data
     # make update troca este digest pelo atual do canal estável.
     hermes_image: nousresearch/hermes-agent@sha256:46cb0bc70cdcbacd875b6594c28bc57c71b802fb8858742f2661cdc2405268d2
   hosts:

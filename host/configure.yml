@@ -2,7 +2,6 @@
   hosts: primary
   become: true
   gather_facts: true
-  vars_files: [secrets.yml]
   tasks:
     - ansible.builtin.assert:
         that:

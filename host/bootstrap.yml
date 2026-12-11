@@ -2,7 +2,6 @@
   hosts: primary
   gather_facts: false
   become: true
-  vars_files: [secrets.yml]
   tasks:
     - name: Verificar plataforma e instalar Python somente se necessário
       ansible.builtin.raw: |

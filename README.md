@@ -1,37 +1,48 @@
 # Hermes VPS
 
-O Mac administra uma VPS Debian 13 amd64 dedicada ao Hermes Agent. O gateway usa a imagem oficial `nousresearch/hermes-agent`, fixada por digest em `host/inventory.yml`. Os dados ficam em `/srv/hermes/data`. A administração usa OpenSSH pela Tailscale. O host faz backups completos e criptografados para o R2 mesmo com o Mac desligado.
+Qualquer máquina com este repositório, a identidade age e login na Tailscale administra uma VPS Debian 13 amd64 dedicada ao Hermes Agent. O gateway usa a imagem oficial `nousresearch/hermes-agent`, fixada por digest em `host/inventory.yml`. Os dados ficam em `/srv/hermes/data`. A administração usa OpenSSH pela Tailscale. O host faz backups completos e criptografados para o R2 sozinho.
+
+## Recuperar de qualquer máquina
+
+```sh
+git clone https://github.com/n-huche/hermes-vps.git && cd hermes-vps
+# identidade age em ~/.config/hermes-vps/backup.key (0600) e login na Tailscale
+make setup
+make recover IP_DA_VPS_NOVA
+```
+
+Crie a VPS com Debian 13 e `host/admin_ssh.pub` cadastrada como chave do root. Os detalhes estão em [Reconstruir após perder a VPS](#reconstruir-após-perder-a-vps).
 
 ## Operação diária
 
-| Comando no Mac | Efeito |
+| Comando | Efeito |
 |---|---|
-| `make setup` | Prepara a venv e verifica as ferramentas e o login Tailscale. |
+| `make setup` | Prepara a venv e verifica as ferramentas, a identidade age, o login Tailscale e os segredos. |
 | `make apply` | Converge o host e garante a imagem fixada no inventário. Não busca versão nova. |
 | `make update` | Grava no inventário o digest atual do canal estável e executa o apply. A troca faz backup com a imagem antiga, ativa a nova e faz outro backup. Faça commit do inventário depois de verificar. |
-| `make secrets` | Cria ou edita o Vault. Execute `make apply` para distribuir o writer atualizado. |
+| `make secrets` | Edita `host/secrets.age` com `$EDITOR` e cifra de novo para `backup/recipient.pub`. Faça commit e execute `make apply` para distribuir o writer. |
 | `make backup` | Dispara o serviço de backup do host, aguarda e informa o objeto confirmado no R2. |
-| `make restore BACKUP=latest` | Baixa, descriptografa no Mac, importa e verifica. Uma instalação com dados exige `REPLACE_DATA=ID`. |
+| `make restore BACKUP=latest` | Baixa, descriptografa na máquina do operador, importa e verifica. Uma instalação com dados exige `REPLACE_DATA=ID`. |
+| `make recover IP` | Reconstrói a produção numa VPS nova a partir do R2, num único comando. |
 | `make hermes ARGS="status"` | Executa a CLI nativa. Use `ARGS="-p NOME status"` para um perfil. |
 | `make status` | Mostra identidade, versão, saúde do gateway, timer, último backup e disco. Falha se algo estiver degradado ou se o último backup tiver mais de 12 h. |
 | `make logs` | Últimas 60 linhas do container. `FOLLOW=1` acompanha; `SERVICE=backup` mostra o journal de backup. Trate logs como dados privados. |
 | `make ssh` | Abre uma sessão administrativa privada. |
-| `make desktop` | Instala ou verifica o túnel do Hermes Desktop neste Mac. |
-| `make monitor` | Instala a verificação horária que notifica o Mac quando `make status` falha. |
+| `make desktop` | Instala ou verifica o túnel do Hermes Desktop (só macOS). |
+| `make monitor` | Instala a verificação horária que notifica quando `make status` falha (só macOS). |
 
 O timer dispara às 00h, 06h, 12h e 18h UTC e recupera um disparo perdido. Se uma operação administrativa estiver em andamento, o backup periódico espera até 30 minutos. Para guardar mudanças importantes antes da próxima janela, execute `make backup`.
 
-Administre a VPS de um Mac por vez. O Mac impede duas operações simultâneas dele mesmo, e o host serializa cada transação.
+Administre a VPS de uma máquina por vez. Cada máquina impede duas operações simultâneas dela mesma, e o host serializa cada transação.
 
-## Preparar o Mac e as contas
+## Preparar a máquina e as contas
 
-1. Instale Homebrew e o Tailscale, autentique o Mac na tailnet e execute `make setup`. O projeto usa Python 3.15 e as versões de `requirements.txt`. Os testes usaram Ansible 15, OpenSSH da Apple, AWS CLI v2 e age 1.4 com chaves pós-quânticas.
-2. Guarde fora do Mac a identidade age, a senha do Vault e a chave SSH com a passphrase, além da recuperação de conta e MFA de GitHub, Cloudflare e Tailscale. Coloque a identidade age em `~/.config/hermes-vps/backup.key` (arquivo 0600, diretório 0700) e compare `age-keygen -y ~/.config/hermes-vps/backup.key` com `backup/recipient.pub`.
-3. A chave administrativa é `~/.ssh/hermes-vps-control`. Para outra, use `SSH_KEY=/caminho/chave`. `AGE_KEY` seleciona outra identidade de recuperação.
-4. O Chaves deste Mac contém `hermes-vps-vault`, `hermes-vps-ssh-control`, `hermes-vps-root-console` e `hermes-vps-desktop`. Em outro Mac, o Make pede a senha do Vault ou usa `ANSIBLE_VAULT_PASSWORD_FILE`.
-5. No Tailscale, habilite MagicDNS, defina `tag:hermes` e crie o OAuth client da tag com escrita em `auth_keys` e `devices:core`. Conceda ao operador SSH para a tag. A política global fica sob a administração do operador.
-6. No R2, confira bucket privado Standard, sem domínio público, expiração em 30 dias e Bucket Lock de 30 dias em `backups/hermes/`. O lock observado em 11/12/2026 também protegeu objetos de outro prefixo do bucket. O writer usa Object Read & Write e o reader, Object Read Only, ambos restritos ao bucket. O inventário tem só endpoint, região, bucket e prefixo; as seis credenciais ficam no Vault.
-7. Ao contratar a VPS, cadastre a chave SSH pública. Confira a chave ED25519 do host pelo console do provedor e registre-a em `~/.ssh/known_hosts` antes do bootstrap. Ao reutilizar um IP, substitua só o vínculo antigo cuja troca você acabou de verificar.
+1. Instale git, OpenSSH, Python 3.12+, age 1.4+ (identidade pós-quântica), AWS CLI v2 e Tailscale, e faça login na tailnet. No macOS, `make setup` instala pelo Homebrew o que faltar. Os testes usaram Ansible 15, OpenSSH, AWS CLI v2 e age 1.4.
+2. Coloque a identidade age em `~/.config/hermes-vps/backup.key` (ou indique `AGE_KEY`) e execute `make setup`. Ele confere a identidade com `backup/recipient.pub`, decifra os segredos e materializa a chave SSH de administração em `~/.config/hermes-vps/admin_ssh`.
+3. A identidade age é o único segredo da operação. O repositório é público e guarda, cifrados para ela, as seis credenciais (`host/secrets.age`) e a chave SSH de administração (`host/admin_ssh.age`, pública em `host/admin_ssh.pub`). Quem tiver a identidade tem acesso total: guarde cópias fora da máquina, junto com a recuperação de conta e o MFA de GitHub, Cloudflare e Tailscale. `SSH_KEY=/caminho/chave` usa outra chave SSH.
+4. No Tailscale, habilite MagicDNS, defina `tag:hermes` e crie o OAuth client da tag com escrita em `auth_keys` e `devices:core`. Conceda ao operador SSH para a tag. A política global fica sob a administração do operador.
+5. No R2, confira bucket privado Standard, sem domínio público, expiração em 30 dias e Bucket Lock de 30 dias em `backups/hermes/`. O lock observado em 11/12/2026 também protegeu objetos de outro prefixo do bucket. O writer usa Object Read & Write e o reader, Object Read Only, ambos restritos ao bucket. O inventário tem só endpoint, região, bucket e prefixo; as seis credenciais ficam em `host/secrets.age`.
+6. Ao contratar a VPS, cadastre `host/admin_ssh.pub` como chave do root. É a única chave aceita no bootstrap. Uma máquina nova reconhece a produção pela API da Tailscale e lê a chave SSH dela pela tailnet.
 
 ## Instalação nova
 
@@ -46,23 +57,27 @@ O primeiro comando imprime o ID Tailscale verificado e deixa a máquina pronta, 
 ## Reconstruir após perder a VPS
 
 ```sh
-make setup
-make apply HOST=IP_NOVO USER=root RESTORE=latest
-make apply TARGET=ID_NOVO ACTIVATE=ID_NOVO
-make status TARGET=ID_NOVO
+make recover IP_NOVO
 ```
 
-O restore usa o objeto criptografado no R2; o disco antigo é dispensável. Para escolher um backup, passe a chave completa, com `backups/hermes/` e `.zip.age`. Se ainda existir um nó `hermes` antigo, a ativação exige também `REPLACE_ID=ID_ANTIGO FENCED=ID_ANTIGO`. Isso autoriza a remoção do dispositivo e declara que a máquina antiga está desligada ou impedida de reiniciar o agente. Confirme essa condição no provedor: uma falha de SSH ou um dispositivo offline não comprovam o fencing.
+Numa máquina nova, rode `make setup` antes. O comando não faz perguntas e só usa a chave do repositório: aceita a chave do host no primeiro contato, faz bootstrap, configure e deploy, restaura o último backup do R2, ativa e termina com `make status`. No macOS, também refaz o túnel do Desktop e instala a verificação horária. O disco antigo é dispensável.
+
+- Rodar `make recover` declara a VPS antiga perdida. Se o nó antigo estiver offline na Tailscale, ele é removido na ativação. Se estiver online, o comando recusa antes de alterar qualquer coisa: desligue a máquina antiga no provedor ou, se ela não puder executar o agente, passe `FENCED=ID_ANTIGO`. Se o nó antigo voltar a ficar online durante a recuperação, a ativação é recusada.
+- A chave do host é aceita no primeiro contato e impressa. Para exigir uma impressão digital conferida no console do provedor (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`), passe `HOSTKEY=SHA256:…`.
+- Se a VPS não aceitar `host/admin_ssh.pub`, o comando para antes do bootstrap. Recrie a VPS com essa chave cadastrada para o root.
+- `BACKUP=CHAVE` escolhe outro backup (chave completa, com `backups/hermes/` e `.zip.age`). `USER` muda o usuário do bootstrap (padrão `root`) e `SSH_KEY`, a chave.
+- Se o comando parar depois do restore, conclua com `make apply TARGET=ID_NOVO ACTIVATE=ID_NOVO FENCED=ID_ANTIGO`.
 
 ## Substituir a VPS de forma planejada
 
 ```sh
 make backup STOP=ID_ATUAL
-make apply HOST=IP_NOVO USER=root RESTORE=CHAVE_IMPRESSA
-make apply TARGET=ID_NOVO ACTIVATE=ID_NOVO REPLACE_ID=ID_ATUAL FENCED=ID_ATUAL
+make recover IP_NOVO BACKUP=CHAVE_IMPRESSA FENCED=ID_ATUAL
 ```
 
-`STOP` para o gateway atual, desabilita o reinício e o timer e imprime o objeto do backup final. A máquina antiga só volta a executar com um `make apply ACTIVATE` explícito. A ativação compara tag e ID, renomeia no Tailscale, confirma MagicDNS e a chave SSH, inicia o gateway, habilita o timer, faz backup e atualiza o túnel do Desktop. Cancele a VPS antiga manualmente.
+`STOP` para o gateway atual, desabilita o reinício e o timer e imprime o objeto do backup final. A máquina antiga só volta a executar com um `make apply ACTIVATE` explícito. A ativação compara tag e ID, renomeia no Tailscale, confirma MagicDNS e a chave SSH, inicia o gateway, habilita o timer, faz backup e, no macOS, atualiza o túnel do Desktop. Cancele a VPS antiga manualmente.
+
+Para ensaiar o restore numa candidata isolada, sem ativar: `make apply HOST=IP USER=root` e depois `make restore TARGET=ID_CANDIDATA`.
 
 ## Restaurar ou atualizar em produção
 

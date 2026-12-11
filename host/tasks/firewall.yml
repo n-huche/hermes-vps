@@ -13,7 +13,6 @@
     mode: '0644'
     validate: /usr/sbin/nft -c -f %s
     content: |
-      destroy table inet hermes_egress
       destroy table inet hermes
       table inet hermes {
         chain input {
@@ -58,30 +57,8 @@
       [Install]
       WantedBy=sysinit.target
   register: unit
-# The table above replaced UFW and the previous egress-only unit; reload it while that unit exists.
-- ansible.builtin.stat:
-    path: /etc/systemd/system/hermes-tailnet-egress.service
-  register: previous_unit
 - ansible.builtin.systemd_service:
     name: hermes-firewall.service
     daemon_reload: "{{ unit.changed }}"
     enabled: true
-    state: "{{ 'restarted' if policy.changed or unit.changed or previous_unit.stat.exists else 'started' }}"
-- ansible.builtin.systemd_service:
-    name: hermes-tailnet-egress.service
-    enabled: false
-  when: previous_unit.stat.exists
-- ansible.builtin.file:
-    path: "{{ item }}"
-    state: absent
-  loop: [/etc/systemd/system/hermes-tailnet-egress.service, /etc/hermes-infra/tailnet-egress.nft]
-# Purging the package leaves its loaded chains in place; disable flushes them first.
-- ansible.builtin.stat:
-    path: /usr/sbin/ufw
-  register: ufw
-- ansible.builtin.command: ufw --force disable
-  when: ufw.stat.exists
-- ansible.builtin.apt:
-    name: ufw
-    state: absent
-    purge: true
+    state: "{{ 'restarted' if policy.changed or unit.changed else 'started' }}"

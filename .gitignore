@@ -17,3 +17,5 @@ __pycache__/
 *vault-pass*
 *.swp
 *~
+!host/secrets.age
+!host/admin_ssh.age

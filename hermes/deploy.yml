@@ -4,18 +4,16 @@
   gather_facts: false
   tasks:
     - ansible.builtin.assert:
-        that:
-          - hermes_data_dir == '/srv/hermes/data'
-          - hermes_image is match('^nousresearch/hermes-agent@sha256:[0-9a-f]{64}$')
+        that: hermes_image is match('^nousresearch/hermes-agent@sha256:[0-9a-f]{64}$')
     - ansible.builtin.file:
         path: /srv/hermes
         state: directory
         mode: '0755'
     - ansible.builtin.stat:
-        path: "{{ hermes_data_dir }}"
+        path: /srv/hermes/data
       register: volume
     - ansible.builtin.file:
-        path: "{{ hermes_data_dir }}"
+        path: /srv/hermes/data
         state: directory
         owner: '10000'
         group: '10000'

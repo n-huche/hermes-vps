@@ -171,6 +171,7 @@ def download(selector, identity, out):
         object=selector,
         download_seconds=elapsed,
         raw_bytes=verify_zip(out),
+        zip_sha256=sha(out),
         **h["Metadata"],
     )
 

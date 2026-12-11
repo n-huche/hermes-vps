@@ -1,5 +1,5 @@
 - ansible.builtin.apt:
-    name: [awscli, unzip, util-linux]
+    name: [awscli, util-linux]
 - name: Obter age com suporte a recipient pós-quântico
   ansible.builtin.get_url:
     url: https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz
@@ -51,15 +51,9 @@
     - {src: backup/hermes-backup@.service, dest: /etc/systemd/system/hermes-backup@.service, mode: '0644'}
     - {src: backup/hermes-backup.timer, dest: /etc/systemd/system/hermes-backup.timer, mode: '0644'}
   register: installed
-- name: Remover artefatos de versões anteriores
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: absent
-  loop: [/etc/systemd/system/hermes-backup.service, /etc/hermes-infra/backup.conf]
-  register: legacy
 - ansible.builtin.systemd_service:
     daemon_reload: true
-  when: installed.changed or legacy.changed
+  when: installed.changed
 - name: Aplicar a nova unidade ao timer já ativo
   ansible.builtin.command: systemctl try-restart hermes-backup.timer
   when: installed.changed
