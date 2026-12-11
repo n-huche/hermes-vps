@@ -3,6 +3,7 @@
 Runs as the agent UID inside a network-isolated admin container. Reports only counts.
 """
 
+import inspect
 import shutil
 import sqlite3
 import tempfile
@@ -15,6 +16,11 @@ from hermes_cli.backup import _detect_prefix, _import_member_rel
 root = Path("/opt/data")
 counts = Counter()
 SQLITE = b"SQLite format 3\x00"
+# Hermes 1.0.1 added hermes_root to classify _external/ members like the restore does.
+if "hermes_root" in inspect.signature(_import_member_rel).parameters:
+    classify = lambda member, prefix: _import_member_rel(member, prefix, root)
+else:
+    classify = _import_member_rel
 
 
 def same_bytes(left, right):
@@ -44,7 +50,7 @@ def compare(archive):
     for info in archive.infolist():
         if info.is_dir():
             continue
-        rel, skip = _import_member_rel(info.filename, prefix)
+        rel, skip = classify(info.filename, prefix)
         if skip or not rel:
             counts["exclusoes_nativas"] += 1
             continue

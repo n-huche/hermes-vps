@@ -9,7 +9,7 @@ all:
     r2_prefix: backups/hermes/
     hermes_data_dir: /srv/hermes/data
     # make update troca este digest pelo atual do canal estável.
-    hermes_image: nousresearch/hermes-agent@sha256:0baca7f8fc79c3cac0b06d3537e8d2e98b5ee1283f2d7d73a763d42cabfa579b
+    hermes_image: nousresearch/hermes-agent@sha256:46cb0bc70cdcbacd875b6594c28bc57c71b802fb8858742f2661cdc2405268d2
   hosts:
     primary:
       ansible_host: hermes

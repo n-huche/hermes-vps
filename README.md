@@ -31,7 +31,7 @@ Administre a VPS de um Mac por vez. O Mac impede duas operações simultâneas d
 3. A chave administrativa é `~/.ssh/hermes-vps-control`. Para outra, use `SSH_KEY=/caminho/chave`. `AGE_KEY` seleciona outra identidade de recuperação.
 4. O Chaves deste Mac contém `hermes-vps-vault`, `hermes-vps-ssh-control`, `hermes-vps-root-console` e `hermes-vps-desktop`. Em outro Mac, o Make pede a senha do Vault ou usa `ANSIBLE_VAULT_PASSWORD_FILE`.
 5. No Tailscale, habilite MagicDNS, defina `tag:hermes` e crie o OAuth client da tag com escrita em `auth_keys` e `devices:core`. Conceda ao operador SSH para a tag. A política global fica sob a administração do operador.
-6. No R2, confira bucket privado Standard, sem domínio público, expiração em 30 dias e Bucket Lock de 30 dias em `backups/hermes/`. O writer usa Object Read & Write e o reader, Object Read Only, ambos restritos ao bucket. O inventário tem só endpoint, região, bucket e prefixo; as seis credenciais ficam no Vault.
+6. No R2, confira bucket privado Standard, sem domínio público, expiração em 30 dias e Bucket Lock de 30 dias em `backups/hermes/`. O lock observado em 11/12/2026 também protegeu objetos de outro prefixo do bucket. O writer usa Object Read & Write e o reader, Object Read Only, ambos restritos ao bucket. O inventário tem só endpoint, região, bucket e prefixo; as seis credenciais ficam no Vault.
 7. Ao contratar a VPS, cadastre a chave SSH pública. Confira a chave ED25519 do host pelo console do provedor e registre-a em `~/.ssh/known_hosts` antes do bootstrap. Ao reutilizar um IP, substitua só o vínculo antigo cuja troca você acabou de verificar.
 
 ## Instalação nova

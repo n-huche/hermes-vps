@@ -164,7 +164,7 @@ Os caminhos do host mantêm o nome histórico `hermes-infra`.
 
 ## 12. Cloudflare R2
 
-Configuração manual e única: bucket privado Standard, sem domínio público, prefixo `backups/hermes/`, lifecycle de 30 dias, Bucket Lock de 30 dias no prefixo, writer com Object Read & Write e reader com Object Read Only, ambos restritos ao bucket. O writer não é upload-only; quem impede exclusão e sobrescrita é o lock.
+Configuração manual e única: bucket privado Standard, sem domínio público, prefixo `backups/hermes/`, lifecycle de 30 dias, Bucket Lock de 30 dias no prefixo, writer com Object Read & Write e reader com Object Read Only, ambos restritos ao bucket. O writer não é upload-only; quem impede exclusão e sobrescrita é o lock. O lock em vigor também protege outros prefixos do bucket, então objetos de teste não podem ser apagados antes de 30 dias.
 
 Custo: quatro backups por dia geram cerca de 120 objetos periódicos. Com 85 MB por objeto, o total fica perto da franquia de 10 GB-mês, e o excedente custa US$ 0,015/GB-mês. Não usar Restic nem apagar objetos protegidos para forçar gratuidade.
 
