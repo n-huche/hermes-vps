@@ -87,3 +87,7 @@ Uma VPS Debian 13 amd64 descartável (2 vCPUs, 3,9 GiB) recebeu primeiro o códi
 ## Limites
 
 A substituição planejada (`make backup STOP=ID`) e a ativação de uma VPS nova numa tailnet com a produção presente não foram ensaiadas de ponta a ponta. A VPS de teste nunca foi ativada pelo Tailscale. O gateway de teste com plataformas reais não foi iniciado, para não duplicar WhatsApp nem automações. As cadeias vazias do UFW permanecem na produção até o próximo reboot, sem efeito.
+
+# Remoção do workspace do Mac em 11 de dezembro de 2026
+
+O operador encerrou o acesso do Hermes ao Mac. A pedido do operador, o próprio agente apagou `/opt/data/skills/access`, a chave `/opt/data/credentials/mac-neo/` e `/opt/data/scripts/mac-workspace`, e trocou a linha da memória por instruções de carga e disco e pela convenção `/opt/data/arquivos/`. A ausência dos três caminhos foi conferida depois pelo SSH. No Mac, o LaunchAgent `ai.hermes.workspace` foi descarregado e a porta 19222 fechou. O plist, o estado em `~/.config/hermes-vps/workspace`, o `workspace-ipv4`, a pasta `~/hermes-workspace` e o `~/.ssh/authorized_keys` (que só continha a chave do agente) foram para a Lixeira. `make apply` removeu a regra de encaminhamento para a porta 19222 (`changed=2`, sem reinício do container), e `make status` passou. A chave apagada ainda existe nos backups anteriores, mas o Mac não a aceita mais.

@@ -30,7 +30,7 @@ Depois de perder ou substituir a VPS, o operador contrata uma máquina compatív
 Mac (control plane)
   Git + Make + Python/Ansible + Ansible Vault + age + AWS CLI
   Chave SSH, identidade age, credencial reader, senha do Vault (Chaves)
-  LaunchAgents: túnel do Desktop, workspace SFTP, verificação horária
+  LaunchAgents: túnel do Desktop, verificação horária
       |
       | SSH inicial por IP público; depois somente OpenSSH sobre Tailscale
       v
@@ -89,20 +89,18 @@ backup/restore.sh            download e descriptografia no Mac
 backup/hermes-backup@.service, backup/hermes-backup.timer, backup/recipient.pub
 host/control.py              operações do Mac
 host/runtime.sh              transações do host
-host/workspace.py, host/workspace.sb   workspace SFTP e skill do agente
 host/inventory.yml, host/secrets.yml
 host/bootstrap.yml, host/configure.yml, host/tasks/*.yml
 hermes/compose.yml           template; recebe o digest do inventário
 hermes/desktop.yml           backend do Desktop no loopback
 hermes/deploy.yml
-hermes/access/SKILL.md       skill do agente: workspace, carga e disco
 ```
 
 ## 6. Mac (control plane)
 
 Dependências: Homebrew, Python 3.15 com as versões de `requirements.txt`, Ansible, OpenSSH da Apple, AWS CLI v2, age ≥ 1.4 e cliente Tailscale autenticado.
 
-Material local: identidade age em `~/.config/hermes-vps/backup.key` (0600), chave SSH `~/.ssh/hermes-vps-control` (ou `SSH_KEY`), senha do Vault no item `hermes-vps-vault` do Chaves (ou `ANSIBLE_VAULT_PASSWORD_FILE`). `~/.config/hermes-vps/` guarda `known_hosts` por ID Tailscale, vínculos `node-<ID>.json`, `operation.lock` e o estado do workspace.
+Material local: identidade age em `~/.config/hermes-vps/backup.key` (0600), chave SSH `~/.ssh/hermes-vps-control` (ou `SSH_KEY`), senha do Vault no item `hermes-vps-vault` do Chaves (ou `ANSIBLE_VAULT_PASSWORD_FILE`). `~/.config/hermes-vps/` guarda `known_hosts` por ID Tailscale, vínculos `node-<ID>.json` e `operation.lock`.
 
 **Concorrência:** um administrador por vez. Operações que alteram estado tomam `operation.lock` no Mac. No host, `/run/lock/hermes-infra.lock` serializa cada transação e o serviço de backup. Administrar a mesma VPS de dois Macs ao mesmo tempo está fora do suportado.
 
@@ -111,7 +109,6 @@ Material local: identidade age em `~/.config/hermes-vps/backup.key` (0600), chav
 | Label | Função |
 |---|---|
 | `ai.hermes.vps-desktop` | Túnel SSH `127.0.0.1:19119 → VPS:127.0.0.1:9119` para o Hermes Desktop |
-| `ai.hermes.workspace` | rclone SFTP em sandbox, servindo `~/hermes-workspace/` no IP Tailscale do Mac, porta 19222 |
 | `ai.hermes.vps-health` | A cada hora executa o status remoto. Se ele falhar, mostra uma notificação. Fica em silêncio quando o Mac está fora da tailnet |
 
 ## 7. Configuração e credenciais
@@ -129,7 +126,7 @@ Material local: identidade age em `~/.config/hermes-vps/backup.key` (0600), chav
 - **Configure** (somente se a sessão chegou pelo IP Tailscale): sshd com `PermitRootLogin no`, sem senha nem keyboard-interactive, `AllowUsers admin`, firewall, Docker de repositório deb822 assinado, age 1.4 com checksum e artefatos de backup.
 - **Firewall:** tabela `inet hermes`, carregada por `hermes-firewall.service` antes de `network-pre.target`, do Tailscale e do Docker.
   - Entrada com política drop. Aceita conexões estabelecidas, loopback, ICMP/ICMPv6, respostas DHCP/DHCPv6, TCP 22 somente pela `tailscale0` e UDP 41641.
-  - Saída e encaminhamento para a `tailscale0`: conexões novas rejeitadas, exceto DNS do MagicDNS e, se configurado, o SFTP do workspace a partir das bridges Docker.
+  - Saída e encaminhamento para a `tailscale0`: conexões novas rejeitadas, exceto DNS do MagicDNS.
   - Docker e Tailscale mantêm suas próprias cadeias, e um pacote precisa passar por todas. A unidade substitui apenas a tabela do projeto; nunca usar `flush ruleset`.
 
 ## 9. Tailscale
@@ -226,7 +223,6 @@ Um restore interrompido deixa `restore-pending` e o agente inibido até recupera
 | `logs` | Container ou journal de backup (`SERVICE=backup`, `FOLLOW=1`) |
 | `ssh` | Sessão administrativa privada |
 | `desktop` | Instala ou verifica o túnel do Hermes Desktop |
-| `workspace` | Instala o workspace SFTP do Mac e a skill `access` do agente |
 | `monitor` | Instala a verificação horária com notificação |
 
 Parâmetros: `HOST USER TARGET RESTORE BACKUP ARGS ACTIVATE FENCED REPLACE_ID REPLACE_DATA STOP FOLLOW SERVICE SSH_KEY AGE_KEY`, exportados como valores literais.
@@ -244,8 +240,8 @@ Falhas de rede, espaço, ZIP, age ou upload preservam os backups remotos e o mar
 - Dados existentes nunca são substituídos sem `REPLACE_DATA=ID` e backup `pre-restore`.
 - O volume restaurado só é promovido após import, comparação, validação e migração sem rede.
 - `last.json` só muda após confirmação HEAD no R2.
-- O SSH só escuta pela `tailscale0`. A VPS não abre conexões novas para a tailnet, exceto o DNS e o workspace.
-- O agente não tem acesso ao host, ao Docker nem às credenciais de infraestrutura.
+- O SSH só escuta pela `tailscale0`. A VPS não abre conexões novas para a tailnet, exceto o DNS.
+- O agente não tem acesso ao host, ao Mac, ao Docker nem às credenciais de infraestrutura.
 
 ## 19. Decisões consolidadas
 

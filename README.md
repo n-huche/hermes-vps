@@ -17,7 +17,6 @@ O Mac administra uma VPS Debian 13 amd64 dedicada ao Hermes Agent. O gateway usa
 | `make logs` | Últimas 60 linhas do container. `FOLLOW=1` acompanha; `SERVICE=backup` mostra o journal de backup. Trate logs como dados privados. |
 | `make ssh` | Abre uma sessão administrativa privada. |
 | `make desktop` | Instala ou verifica o túnel do Hermes Desktop neste Mac. |
-| `make workspace` | Instala o workspace SFTP do Mac e a skill `access` do agente. |
 | `make monitor` | Instala a verificação horária que notifica o Mac quando `make status` falha. |
 
 O timer dispara às 00h, 06h, 12h e 18h UTC e recupera um disparo perdido. Se uma operação administrativa estiver em andamento, o backup periódico espera até 30 minutos. Para guardar mudanças importantes antes da próxima janela, execute `make backup`.
@@ -78,15 +77,9 @@ O backend é habilitado na ativação quando o `.env` do agente contém `HERMES_
 
 Para um cliente novo: execute `make desktop`, escolha **Remote gateway**, informe a URL acima e faça login. Use a mesma conexão remota para o perfil padrão nas preferências de gateway por perfil; assim esta versão não tenta instalar um agente local. [Documentação do Hermes Desktop](https://hermes-agent.nousresearch.com/docs/user-guide/desktop)
 
-## Workspace do Mac
-
-O Hermes lê e escreve em `~/hermes-workspace/` no Mac. A raiz `/` do SFTP é esse diretório. As mudanças valem no Mac, e exclusões pelo SFTP são definitivas. O Mac precisa estar acordado, com sessão aberta e na Tailscale.
-
-A skill `access` usa `/opt/data/scripts/mac-workspace`. O LaunchAgent `ai.hermes.workspace` executa o rclone em sandbox do macOS, escutando no IP Tailscale do Mac, porta TCP 19222. A VPS só permite esse tráfego a partir da bridge Docker para esse endereço e porta. Para reinstalar, instale o rclone pelo Homebrew e execute `make workspace`. A chave ED25519 do agente fica em `/opt/data/credentials/mac-neo/` e entra no backup. A chave privada do servidor SFTP fica em `~/.config/hermes-vps/workspace`. Faça backup dos documentos do workspace no próprio Mac.
-
 ## Limites do agente
 
-O Hermes roda como UID 10000 em um container sem privilégios, sem socket Docker e sem acesso ao filesystem do host. A única escrita no host é o bind mount de `/srv/hermes/data` em `/opt/data`. Carga e espaço livre aparecem dentro do container (`/proc/loadavg` e `df /opt/data`). Backups e reinícios são tarefas do operador.
+O Hermes roda como UID 10000 em um container sem privilégios, sem socket Docker e sem acesso ao filesystem do host nem ao Mac. A única escrita no host é o bind mount de `/srv/hermes/data` em `/opt/data`. Carga e espaço livre aparecem dentro do container (`/proc/loadavg` e `df /opt/data`). Backups e reinícios são tarefas do operador.
 
 ## Diagnóstico e manutenção
 
