@@ -138,7 +138,7 @@ Material local: identidade age em `~/.config/hermes-vps/backup.key` (0600, ou `A
 
 ### Workspace opcional
 
-`make workspace` verifica a produção e instala o LaunchAgent do Mac. A chave privada do servidor fica em `~/.config/hermes-vps/workspace/`. O cliente SFTP usa uma chave ED25519 própria em `/opt/data/credentials/mac-workspace/`, fixa a chave pública do servidor e apresenta a raiz do workspace como `/`. O agente executa `/opt/data/scripts/mac-workspace`. A skill `access` descreve o uso e as exclusões permanentes.
+`make workspace` verifica a produção, instala o rclone pelo Homebrew se ele faltar no Mac e configura o LaunchAgent. A chave privada do servidor fica em `~/.config/hermes-vps/workspace/`. O cliente SFTP usa uma chave ED25519 própria em `/opt/data/credentials/mac-workspace/`, fixa a chave pública do servidor e apresenta a raiz do workspace como `/`. O agente executa `/opt/data/scripts/mac-workspace`. A skill `access` descreve o uso e as exclusões permanentes.
 
 A regra `/etc/hermes-infra/workspace-mac.nft` permite o encaminhamento da bridge da rede `hermes_default` somente ao IPv4 Tailscale do Mac na porta TCP 19222. O arquivo permanece na VPS quando outra máquina aplica a configuração. O operador executa `make workspace` de novo após troca de VPS, bridge, chave do cliente ou IP do Mac. O serviço não é ativado automaticamente pela recuperação. `make workspace-off` descarrega o LaunchAgent, retira a autorização local e remove a regra da VPS. Os documentos permanecem no Mac.
 

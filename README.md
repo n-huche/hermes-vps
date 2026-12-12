@@ -102,7 +102,7 @@ Para um cliente novo: execute `make desktop`, escolha **Remote gateway**, inform
 
 ## Workspace do Mac
 
-No Mac, instale o rclone com `brew install rclone` e execute `make workspace` com o Hermes ativo. O Finder mostra a pasta em `~/hermes-workspace/`. Coloque ali arquivos que o Hermes possa consultar ou alterar. Para receber um arquivo, peça ao Hermes que o envie ao workspace do Mac.
+No Mac, execute `make workspace` com o Hermes ativo. Se o rclone ainda não estiver instalado, o comando usa o Homebrew para instalá-lo. Sem Homebrew, instale o rclone antes de executar o comando. No Finder, abra `~/hermes-workspace/` e coloque ali arquivos que o Hermes possa consultar ou alterar. Para receber um arquivo, peça ao Hermes que o envie ao workspace do Mac.
 
 O agente pode ler, criar, editar, renomear e excluir arquivos e pastas ali. **Exclusões pelo Hermes não passam pela Lixeira.** Mantenha uma cópia independente dos documentos importantes. O backup da VPS inclui a chave do cliente, mas não inclui os arquivos do Mac.
 

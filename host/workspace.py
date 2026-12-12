@@ -12,6 +12,21 @@ import subprocess
 LABEL = "ai.hermes.workspace"
 
 
+def ensure_rclone():
+    binary = shutil.which("rclone")
+    if binary:
+        return binary
+    brew = shutil.which("brew")
+    if not brew:
+        raise ValueError("Instale o Homebrew ou o rclone e repita make workspace")
+    print("Instalando o rclone pelo Homebrew...", flush=True)
+    subprocess.run([brew, "install", "rclone"], check=True)
+    binary = shutil.which("rclone")
+    if not binary:
+        raise ValueError("O rclone não foi encontrado no PATH após a instalação pelo Homebrew")
+    return binary
+
+
 def stop(c):
     service = f"gui/{os.getuid()}/{LABEL}"
     if subprocess.run(["launchctl", "print", service], capture_output=True).returncode == 0:
@@ -49,9 +64,7 @@ def configure(c, enable):
     ip = ipaddress.IPv4Address(c.output(["tailscale", "ip", "-4"]))
     if ip not in ipaddress.IPv4Network("100.64.0.0/10"):
         raise ValueError("Endereço fora da tailnet")
-    binary = shutil.which("rclone")
-    if not binary:
-        raise ValueError("Instale o rclone com brew install rclone")
+    binary = ensure_rclone()
     state = c.LOCAL / "workspace"
     state.mkdir(mode=0o700, exist_ok=True)
     host_key = state / "host_ed25519"
