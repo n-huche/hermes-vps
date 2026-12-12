@@ -200,7 +200,10 @@ def devices():
 
 
 def identity(node):
-    return node.get("nodeId") or node["id"]
+    node_id = node.get("nodeId") or node.get("id")
+    if not node_id or node_id == "ausente":
+        raise ValueError("A Tailscale não informou um ID válido para o nó")
+    return node_id
 
 
 def device(node_id):
@@ -500,31 +503,17 @@ def requested(b):
     return bool(value)
 
 
-# Old nodes fenced only because they were offline; activation refuses them if they reconnect.
-OFFLINE_FENCE = set()
-
-
-def fenced_node():
-    """Before changing anything: the old production node must be offline in Tailscale or named by FENCED."""
-    old = [d for d in devices() if short(d["name"]) == NAME]
+def require_fenced(old):
+    """Only the operator can confirm that the old gateway cannot run."""
     if len(old) > 1:
         raise ValueError("Há mais de um nó " + NAME + " na tailnet; resolva antes")
-    if not old:
-        return
-    old_id, fenced = identity(old[0]), os.environ.get("FENCED")
-    if fenced and fenced != old_id:
-        raise ValueError(f"FENCED não corresponde ao nó antigo {old_id}")
-    if not fenced:
-        if old[0].get("connectedToControl"):
-            raise ValueError(f"O nó antigo {old_id} está online na Tailscale. Desligue a máquina antiga no "
-                             f"provedor ou, se ela não puder executar o agente, repita com FENCED={old_id}")
-        print(f"Nó antigo {old_id} offline desde {old[0].get('lastSeen')}: será removido na ativação",
-              flush=True)
-        os.environ["FENCED"] = old_id
-        OFFLINE_FENCE.add(old_id)
+    expected = identity(old[0]) if old else "ausente"
+    if os.environ.get("FENCED") != expected:
+        raise ValueError("Confirme que a VPS anterior não pode executar o Hermes. "
+                         f"Só então repita com FENCED={expected}")
 
 
-def activate(b):
+def activate(b, *, previous=None):
     # Explicit operator fencing covers the Mac, disconnected machines and external restarts.
     remote(b, "ready")
     peers = devices()
@@ -545,12 +534,14 @@ def activate(b):
     if extra:
         raise ValueError("Existem outros candidatos com a tag; resolva a ambiguidade")
     device(b["id"])
+    # During recovery even a disappearance or a new ID invalidates the confirmation.
+    if old or previous is not None:
+        require_fenced(old)
     if old:
         old_id = identity(old[0])
-        if os.environ.get("FENCED") != old_id:
-            raise ValueError("Confirme que o nó antigo está desligado com FENCED=" + old_id)
-        if old_id in OFFLINE_FENCE and old[0].get("connectedToControl"):
-            raise ValueError(f"O nó antigo {old_id} voltou a ficar online; nada foi ativado")
+        if (previous and previous[0].get("connectedToControl") is False
+                and old[0].get("connectedToControl") is not False):
+            raise ValueError(f"O nó antigo {old_id} deixou de constar como offline. Verifique a VPS antiga.")
         ts_call("device/" + name(old_id), method="DELETE")
     if short(device(b["id"])["name"]) != NAME:
         ts_call("device/" + name(b["id"]) + "/name", {"name": NAME})
@@ -609,7 +600,7 @@ def check():
         ok = False
     if not ok:
         subprocess.run(["/usr/bin/osascript", "-e", NOTIFY,
-                        "Backup atrasado, gateway degradado ou VPS inacessível. Execute make status."])
+                        "Verifique o gateway, o timer e o último backup com make status."])
 
 
 def monitor():
@@ -626,13 +617,14 @@ def monitor():
 def recover():
     """Rebuild production on a new machine from R2 in one operation."""
     if not os.environ.get("HOST"):
-        raise ValueError("Use make recover IP_DA_VPS_NOVA")
-    fenced_node()
+        raise ValueError("Use make recover IP_DA_VPS_NOVA FENCED=ID_ANTIGO")
+    old = [d for d in devices() if short(d["name"]) == NAME]
+    require_fenced(old)
     b = bootstrap()
     print("Alvo", b["id"], b["host"], flush=True)
     converge(b)
     restore(b, os.environ.get("BACKUP") or "latest")
-    updated = activate(b)
+    updated = activate(b, previous=old)
     if MAC:
         if not DESKTOP_PLIST.exists():
             try:
@@ -702,7 +694,8 @@ def operate(op, b):
         # STOP: final backup with the gateway stopped and its restart and timer disabled.
         remote(b, "drain" if stop else "manual")
     elif op == "status":
-        remote(b, "status")
+        # Only an explicit TARGET may be an isolated candidate.
+        remote(b, "status", NAME if os.environ.get("TARGET") else "")
     elif op == "desktop":
         connect_desktop(b)
     elif op == "hermes":

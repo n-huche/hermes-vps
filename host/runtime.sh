@@ -246,7 +246,9 @@ cli)
     ;;
 status)
     echo "Docker $(docker version -f '{{.Server.Version}}'); Compose $(docker compose version --short)"
-    tailscale status --json | python3 -c 'import sys,json;x=json.load(sys.stdin);s=x["Self"];print(x["BackendState"],s["ID"],s["DNSName"])'
+    node=$(tailscale status --json | python3 -c 'import sys,json;x=json.load(sys.stdin);s=x["Self"];print(x["BackendState"],s["ID"],s["DNSName"])')
+    read -r backend id dns <<< "$node"
+    echo "$backend $id $dns"
     echo "Imagem $ref"
     degraded=0
     if [[ -n "$image" ]]; then
@@ -256,7 +258,12 @@ status)
         check_gateway >/dev/null 2>&1 && echo 'Gateway operacional' || { echo 'Gateway degradado'; degraded=1; }
         systemctl is-active --quiet hermes-backup.timer || { echo 'Timer de backup inativo'; degraded=1; }
         [[ $(docker inspect -f '{{.Image}}' hermes) == "$image" ]] || { echo 'Imagem em execução difere da registrada'; degraded=1; }
-    else echo 'Candidata inativa'; fi
+    elif [[ -n ${1:-} && $dns == "$1"-* && ! -f "$state/active" ]]; then
+        echo 'Candidata inativa'
+    else
+        echo 'Gateway de produção inativo ou suspenso'
+        degraded=1
+    fi
     systemctl list-timers --all hermes-backup.timer --no-pager
     df -h /srv/hermes | tail -1
     if [[ -f /run/reboot-required ]]; then echo 'Atualização de segurança pede reinício: automático às 07:30 UTC'; fi

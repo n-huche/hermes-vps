@@ -135,7 +135,7 @@ Material local: identidade age em `~/.config/hermes-vps/backup.key` (0600, ou `A
 
 Configuração externa do operador: MagicDNS, `tag:hermes`, OAuth client da tag com escrita em `auth_keys` e `devices:core`, SSH do operador para a tag e política global.
 
-Identidade: o controlador cruza `Self.ID` da máquina com o `nodeId` da API, confere tag e endereço e fixa a chave ED25519 do host em `known_hosts` com o alias do ID. Uma candidata entra como `hermes-<machine-id>`. A ativação compara tag e ID, recusa colisões e outros candidatos com a tag, remove o nó antigo somente com `FENCED=ID` ou, no `make recover`, se ele estiver offline na Tailscale do início ao fim da recuperação, renomeia para `hermes`, espera o MagicDNS e confirma a chave SSH pelo novo nome.
+Identidade: o controlador cruza `Self.ID` da máquina com o `nodeId` da API, confere tag e endereço e fixa a chave ED25519 do host em `known_hosts` com o alias do ID. Uma candidata entra como `hermes-<machine-id>`. A ativação compara tag e ID, recusa colisões e outros candidatos com a tag, remove o nó antigo somente com `FENCED=ID`, renomeia para `hermes`, espera o MagicDNS e confirma a chave SSH pelo novo nome.
 
 ## 10. Hermes Agent
 
@@ -206,9 +206,13 @@ Um restore interrompido deixa `restore-pending` e o agente inibido até recupera
 | Atualizar o Hermes | `make update`, verificar, commit do inventário |
 | Restaurar em produção | `make restore BACKUP=CHAVE REPLACE_DATA=ID ACTIVATE=ID` |
 | Substituição planejada | `make backup STOP=ID_ANTIGO` → `make recover IP_NOVO BACKUP=CHAVE FENCED=ID_ANTIGO` |
-| Perda da VPS | `make recover IP_NOVO` |
+| Perda da VPS | `make recover IP_NOVO FENCED=ID_ANTIGO` |
 
-`make recover IP` é a declaração de que a VPS antiga se perdeu e não faz perguntas. Aceita a chave do host no primeiro contato (`HOSTKEY` a exige). Um nó antigo offline na Tailscale conta como cercado; online, exige `FENCED=ID`; se reconectar antes da ativação, nada é ativado. A VPS precisa ter sido criada com `host/admin_ssh.pub` para o root; sem ela, o comando para antes do bootstrap. Valida o fencing antes de alterar qualquer coisa e só ativa a máquina que ele mesmo verificou no bootstrap. `STOP=ID` para o gateway, desabilita seu reinício e o timer e faz o backup `migration`. Depois disso, a máquina antiga não volta a executar sem um `make apply ACTIVATE` explícito. Uma falha de SSH não comprova fencing; um nó offline vale como fencing só para `make recover`, que o operador roda ao perder a VPS.
+`make recover` exige confirmação explícita de que a máquina anterior não pode executar o agente. O operador passa `FENCED=ID_ANTIGO`, inclusive se a Tailscale mostrar o nó offline ou omitir o estado da conexão. Se não existir nó com o nome de produção, o operador usa `FENCED=ausente`. Uma falha de SSH ou de comunicação com a Tailscale não comprova a parada. Sem confirmação, o controlador informa o valor esperado antes do bootstrap.
+
+O controlador confere a confirmação novamente na ativação. A troca, o aparecimento ou o desaparecimento do nó anterior interrompe a recuperação. Se o nó constava como offline no início, ele deve continuar explicitamente offline na segunda consulta. A VPS nova precisa ter sido criada com `host/admin_ssh.pub` para o root. O controlador aceita a chave do host no primeiro contato ou exige a impressão indicada em `HOSTKEY`. Só ativa a máquina verificada no bootstrap.
+
+`STOP=ID` para o gateway, desabilita seu reinício e o timer e faz o backup `migration`. Depois disso, a máquina antiga só volta a executar com um `make apply ACTIVATE` explícito.
 
 ## 16. Interface do Makefile
 
@@ -220,7 +224,7 @@ Um restore interrompido deixa `restore-pending` e o agente inibido até recupera
 | `secrets` | Edita e cifra de novo `host/secrets.age` |
 | `backup` | Backup manual confirmado; `STOP=ID` para o backup final de substituição |
 | `restore` | Restore pela máquina do operador (`BACKUP`, `REPLACE_DATA`, `ACTIVATE`) |
-| `recover IP` | Bootstrap, configure, deploy, restore e ativação de uma VPS nova (`FENCED`, `BACKUP`, `HOSTKEY`); refaz Desktop e verificação horária |
+| `recover IP FENCED=ID_ANTIGO` | Bootstrap, configure, deploy, restore e ativação de uma VPS nova (`BACKUP`, `HOSTKEY`); refaz Desktop e verificação horária |
 | `hermes` | CLI nativa (`ARGS`) |
 | `status` | Identidade, versões, imagem, saúde, timer, disco, último backup; falha se degradado ou com backup mais velho que 12 h |
 | `logs` | Container ou journal de backup (`SERVICE=backup`, `FOLLOW=1`) |
@@ -232,7 +236,7 @@ Parâmetros: `HOST HOSTKEY USER TARGET BACKUP ARGS ACTIVATE FENCED REPLACE_DATA 
 
 ## 17. Observabilidade e falhas
 
-`make status` retorna erro quando o gateway está degradado, o timer está inativo, a imagem em execução difere da registrada, não há backup confirmado ou o último tem mais de 12 h. Também informa, sem falhar, um reinício pendente. O LaunchAgent `ai.hermes.vps-health` executa esse status a cada hora e notifica no macOS quando ele falha. Logs nativos e o journal são dados privados.
+`make status` e o monitor horário exigem produção ativa, inclusive após `STOP` ou restore sem ativação. A exceção para uma candidata inativa só vale com `TARGET` explícito, nome de candidata na Tailscale e marcador `active` ausente. A verificação de backup continua valendo. Em produção, `make status` retorna erro quando o gateway está degradado, o timer está inativo, a imagem em execução difere da registrada, não há backup confirmado ou o último tem mais de 12 h. Também informa, sem falhar, um reinício pendente. O LaunchAgent `ai.hermes.vps-health` executa esse status a cada hora e notifica no macOS quando ele falha. Logs nativos e o journal são dados privados.
 
 Falhas de rede, espaço, ZIP, age ou upload preservam os backups remotos e o marcador anterior e encerram com erro observável no journal.
 

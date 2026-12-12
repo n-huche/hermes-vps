@@ -8,7 +8,7 @@ Qualquer máquina com este repositório, a identidade age e login na Tailscale a
 git clone https://github.com/n-huche/hermes-vps.git && cd hermes-vps
 # identidade age em ~/.config/hermes-vps/backup.key (0600) e login na Tailscale
 make setup
-make recover IP_DA_VPS_NOVA
+make recover IP_DA_VPS_NOVA FENCED=ID_ANTIGO
 ```
 
 Crie a VPS com Debian 13 e `host/admin_ssh.pub` cadastrada como chave do root. Os detalhes estão em [Reconstruir após perder a VPS](#reconstruir-após-perder-a-vps).
@@ -23,9 +23,9 @@ Crie a VPS com Debian 13 e `host/admin_ssh.pub` cadastrada como chave do root. O
 | `make secrets` | Edita `host/secrets.age` com `$EDITOR` e cifra de novo para `backup/recipient.pub`. Faça commit e execute `make apply` para distribuir o writer. |
 | `make backup` | Dispara o serviço de backup do host, aguarda e informa o objeto confirmado no R2. |
 | `make restore BACKUP=latest` | Baixa, descriptografa na máquina do operador, importa e verifica. Uma instalação com dados exige `REPLACE_DATA=ID`. |
-| `make recover IP` | Reconstrói a produção numa VPS nova a partir do R2, num único comando. |
+| `make recover IP FENCED=ID_ANTIGO` | Reconstrói a produção numa VPS nova a partir do R2, num único comando. |
 | `make hermes ARGS="status"` | Executa a CLI nativa. Use `ARGS="-p NOME status"` para um perfil. |
-| `make status` | Mostra identidade, versão, saúde do gateway, timer, último backup e disco. Falha se algo estiver degradado ou se o último backup tiver mais de 12 h. |
+| `make status` | Mostra identidade, versão, saúde do gateway, timer, último backup e disco. Falha se a produção estiver suspensa, se algo estiver degradado ou se o último backup tiver mais de 12 h. |
 | `make logs` | Últimas 60 linhas do container. `FOLLOW=1` acompanha; `SERVICE=backup` mostra o journal dos backups periódicos e manuais. Trate logs como dados privados. |
 | `make ssh` | Abre uma sessão administrativa privada. |
 | `make desktop` | Instala ou verifica o túnel do Hermes Desktop (só macOS). |
@@ -59,16 +59,18 @@ O primeiro comando imprime o ID Tailscale verificado e deixa a máquina pronta, 
 ## Reconstruir após perder a VPS
 
 ```sh
-make recover IP_NOVO
+make recover IP_NOVO FENCED=ID_ANTIGO
 ```
 
 Numa máquina nova, rode `make setup` antes. O comando não faz perguntas e só usa a chave do repositório: aceita a chave do host no primeiro contato, faz bootstrap, configure e deploy, restaura o último backup do R2, ativa e termina com `make status`. No macOS, também refaz o túnel do Desktop e instala a verificação horária. O disco antigo é dispensável.
 
-- Rodar `make recover` declara a VPS antiga perdida. Se o nó antigo estiver offline na Tailscale, ele é removido na ativação. Se estiver online, o comando recusa antes de alterar qualquer coisa: desligue a máquina antiga no provedor ou, se ela não puder executar o agente, passe `FENCED=ID_ANTIGO`. Se o nó antigo voltar a ficar online durante a recuperação, a ativação é recusada.
+- Antes de confirmar, desligue ou exclua a VPS antiga no provedor ou conclua a parada planejada descrita abaixo. Uma falha de SSH ou de conexão com a Tailscale não garante que o agente parou.
+- `FENCED=ID_ANTIGO` confirma que a máquina anterior não pode mais executar o Hermes. Para consultar o ID, rode `make recover IP_NOVO` sem `FENCED`. O comando informa o valor esperado e para antes do bootstrap. Se o nó já saiu da Tailscale, confirme a parada da mesma forma e use `FENCED=ausente`.
+- O controlador confere o ID novamente antes da ativação. Se o nó mudar, desaparecer ou deixar de constar como offline depois de ter sido visto offline, a operação para. Verifique a origem antes de retomar.
 - A chave do host é aceita no primeiro contato e impressa. Para exigir uma impressão digital conferida no console do provedor (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`), passe `HOSTKEY=SHA256:…`.
 - Se a VPS não aceitar `host/admin_ssh.pub`, o comando para antes do bootstrap. Recrie a VPS com essa chave cadastrada para o root.
 - `BACKUP=CHAVE` escolhe outro backup (chave completa, com `backups/hermes/` e `.zip.age`). `USER` muda o usuário do bootstrap (padrão `root`).
-- Se o comando parar depois do restore, conclua com `make apply TARGET=ID_NOVO ACTIVATE=ID_NOVO FENCED=ID_ANTIGO`.
+- Se o comando parar depois do restore, confira a origem e o estado da Tailscale antes de retomar com `make apply TARGET=ID_NOVO ACTIVATE=ID_NOVO FENCED=ID_ANTIGO`.
 
 ## Substituir a VPS de forma planejada
 
@@ -79,7 +81,9 @@ make recover IP_NOVO BACKUP=CHAVE_IMPRESSA FENCED=ID_ATUAL
 
 `STOP` para o gateway atual, desabilita o reinício e o timer e imprime o objeto do backup final. A máquina antiga só volta a executar com um `make apply ACTIVATE` explícito. A ativação compara tag e ID, renomeia no Tailscale, confirma MagicDNS e a chave SSH, inicia o gateway, habilita o timer, faz backup e, no macOS, atualiza o túnel do Desktop. Cancele a VPS antiga manualmente.
 
-Para ensaiar o restore numa candidata isolada, sem ativar: `make apply HOST=IP` e depois `make restore TARGET=ID_CANDIDATA`.
+Após `STOP` ou um restore sem ativação, `make status` retorna erro e o monitor horário pode avisar até a produção voltar. Para consultar uma candidata isolada, use `make status TARGET=ID_CANDIDATA`. A inatividade esperada da candidata não causa erro por si só. A verificação do último backup continua valendo.
+
+Para ensaiar o restore numa candidata isolada, sem ativar, execute `make apply HOST=IP` e depois `make restore TARGET=ID_CANDIDATA`.
 
 ## Restaurar ou atualizar em produção
 
