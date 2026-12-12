@@ -29,6 +29,8 @@ Crie a VPS com Debian 13 e `host/admin_ssh.pub` cadastrada como chave do root. O
 | `make logs` | Últimas 60 linhas do container. `FOLLOW=1` acompanha; `SERVICE=backup` mostra o journal dos backups periódicos e manuais. Trate logs como dados privados. |
 | `make ssh` | Abre uma sessão administrativa privada. |
 | `make desktop` | Instala ou verifica o túnel do Hermes Desktop (só macOS). |
+| `make workspace` | Ativa ou verifica o acesso do Hermes a `~/hermes-workspace/` neste Mac. |
+| `make workspace-off` | Desliga o serviço neste Mac e retira a exceção da VPS. Preserva a pasta e os arquivos. |
 | `make monitor` | Instala a verificação horária que notifica quando `make status` falha (só macOS). |
 
 O timer dispara às 00h, 06h, 12h e 18h UTC e recupera um disparo perdido. Se uma operação administrativa estiver em andamento, o backup periódico espera até 30 minutos. Para guardar mudanças importantes antes da próxima janela, execute `make backup`.
@@ -98,9 +100,19 @@ O backend é habilitado na ativação quando o `.env` do agente contém `HERMES_
 
 Para um cliente novo: execute `make desktop`, escolha **Remote gateway**, informe a URL acima e faça login. Use a mesma conexão remota para o perfil padrão nas preferências de gateway por perfil; assim esta versão não tenta instalar um agente local. [Documentação do Hermes Desktop](https://hermes-agent.nousresearch.com/docs/user-guide/desktop)
 
+## Workspace do Mac
+
+No Mac, instale o rclone com `brew install rclone` e execute `make workspace` com o Hermes ativo. O Finder mostra a pasta em `~/hermes-workspace/`. Coloque ali arquivos que o Hermes possa consultar ou alterar. Para receber um arquivo, peça ao Hermes que o envie ao workspace do Mac.
+
+O agente pode ler, criar, editar, renomear e excluir arquivos e pastas ali. **Exclusões pelo Hermes não passam pela Lixeira.** Mantenha uma cópia independente dos documentos importantes. O backup da VPS inclui a chave do cliente, mas não inclui os arquivos do Mac.
+
+O acesso é direto por SFTP. O Mac precisa estar acordado, com sessão aberta e conectado à Tailscale. Se o Mac estiver offline, peça ao Hermes para repetir o envio quando ele voltar. A pasta não é sincronizada automaticamente.
+
+Use um Mac por vez. Execute `make workspace-off` no Mac atual antes de trocar. Se a VPS estiver inacessível, o serviço local é desligado primeiro. Repita o comando quando a VPS voltar para remover a regra remota. Após substituir a VPS, restaurar os dados ou mudar o IP Tailscale do Mac, execute `make workspace` novamente.
+
 ## Limites do agente
 
-O Hermes roda como UID 10000 em um container sem privilégios, sem socket Docker e sem acesso ao filesystem do host nem ao Mac. A única escrita no host é o bind mount de `/srv/hermes/data` em `/opt/data`. Carga e espaço livre aparecem dentro do container (`/proc/loadavg` e `df /opt/data`). Backups e reinícios são tarefas do operador.
+O Hermes roda como UID 10000 em um container sem privilégios, sem socket Docker e sem acesso geral ao sistema de arquivos do host. No Mac, o acesso opcional se limita ao workspace. A única escrita no host é o bind mount de `/srv/hermes/data` em `/opt/data`. Carga e espaço livre aparecem dentro do container (`/proc/loadavg` e `df /opt/data`). Backups e reinícios são tarefas do operador.
 
 ## Diagnóstico e manutenção
 

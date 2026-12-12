@@ -1,0 +1,29 @@
+- name: Configurar a exceção SFTP do workspace nesta VPS
+  hosts: primary
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Conferir o endereço e a bridge do Hermes
+      ansible.builtin.assert:
+        that:
+          - workspace_ip is match('^100\.[0-9]+\.[0-9]+\.[0-9]+$')
+          - workspace_bridge is match('^br-[0-9a-f]{12}$')
+      when: workspace_ip | length > 0
+    - name: Permitir somente o SFTP do Mac a partir da rede do Hermes
+      ansible.builtin.copy:
+        dest: /etc/hermes-infra/workspace-mac.nft
+        mode: '0600'
+        content: |
+          iifname "{{ workspace_bridge }}" oifname "tailscale0" ip daddr {{ workspace_ip }} tcp dport 19222 return
+      when: workspace_ip | length > 0
+      register: enabled_rule
+    - name: Remover a exceção do workspace
+      ansible.builtin.file:
+        path: /etc/hermes-infra/workspace-mac.nft
+        state: absent
+      when: workspace_ip | length == 0
+      register: disabled_rule
+    - ansible.builtin.import_tasks: tasks/firewall.yml
+      vars:
+        workspace_rule:
+          changed: "{{ enabled_rule.changed or disabled_rule.changed }}"

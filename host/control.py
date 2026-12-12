@@ -2,7 +2,7 @@
 
 Any machine with this repository, the age identity and a Tailscale login can run it:
 the secrets and the admin SSH key travel in the repository, encrypted to backup/recipient.pub.
-The Desktop tunnel and the hourly check use launchd and exist only on macOS.
+The Desktop tunnel, Mac workspace and hourly check use launchd and exist only on macOS.
 """
 
 import contextlib
@@ -71,7 +71,7 @@ on run argv
 end run
 """
 # One administrator at a time. The host lock still serializes each transaction.
-LOCKED = {"secrets", "apply", "update", "restore", "recover", "backup", "desktop", "monitor"}
+LOCKED = {"secrets", "apply", "update", "restore", "recover", "backup", "desktop", "workspace", "workspace-off", "monitor"}
 
 
 def run(args, **kwargs):
@@ -284,8 +284,8 @@ def verify(b):
     return s
 
 
-def play(path, host, user, alias=None):
-    extra = dict(ansible_host=host, ansible_user=user, admin_public_key=str(PUBLIC_KEY))
+def play(path, host, user, alias=None, **variables):
+    extra = dict(ansible_host=host, ansible_user=user, admin_public_key=str(PUBLIC_KEY), **variables)
     if alias:
         extra["ansible_ssh_common_args"] = shlex.join(
             [
@@ -664,6 +664,14 @@ def main(op):
         edit_secrets()
     elif op == "check":
         check()
+    elif op in ("workspace", "workspace-off"):
+        if not MAC:
+            raise ValueError("O workspace requer o macOS")
+        if __package__:
+            from . import workspace
+        else:
+            import workspace
+        workspace.configure(sys.modules[__name__], enable=op == "workspace")
     elif op == "monitor":
         monitor()
     elif op == "recover":

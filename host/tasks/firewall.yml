@@ -36,6 +36,7 @@
         }
         chain forwarded {
           type filter hook forward priority -5; policy accept;
+          include "/etc/hermes-infra/workspace-*.nft"
           oifname "tailscale0" ct state new jump private_new
         }
       }
@@ -61,4 +62,4 @@
     name: hermes-firewall.service
     daemon_reload: "{{ unit.changed }}"
     enabled: true
-    state: "{{ 'restarted' if policy.changed or unit.changed else 'started' }}"
+    state: "{{ 'restarted' if policy.changed or unit.changed or (workspace_rule is defined and workspace_rule.changed) else 'started' }}"

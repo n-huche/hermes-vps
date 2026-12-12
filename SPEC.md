@@ -31,7 +31,7 @@ Depois de perder ou substituir a VPS, o operador contrata uma máquina compatív
 Máquina do operador (macOS ou Linux)
   Git + Make + Python/Ansible + age + AWS CLI + Tailscale
   Identidade age -> host/secrets.age, host/admin_ssh.age
-  macOS: LaunchAgents do túnel do Desktop e da verificação horária
+  macOS: LaunchAgents do Desktop, workspace opcional e verificação horária
       |
       | SSH inicial por IP público; depois somente OpenSSH sobre Tailscale
       v
@@ -89,6 +89,10 @@ backup/verify.py             comparação do ZIP com o volume importado
 backup/hermes-backup@.service, backup/hermes-backup.timer, backup/recipient.pub
 host/control.py              operações do operador
 host/runtime.sh              transações e consultas do host
+host/workspace.py            instalação do SFTP no Mac e do cliente no Hermes
+host/workspace.sb            perfil de sandbox do rclone
+host/workspace.yml           exceção de firewall da VPS para o SFTP
+hermes/access/SKILL.md       instruções de acesso aos arquivos
 host/inventory.yml, host/secrets.age
 host/admin_ssh.age, host/admin_ssh.pub   chave SSH de administração
 host/bootstrap.yml, host/configure.yml, host/tasks/*.yml
@@ -110,6 +114,7 @@ Material local: identidade age em `~/.config/hermes-vps/backup.key` (0600, ou `A
 | Label | Função |
 |---|---|
 | `ai.hermes.vps-desktop` | Túnel SSH `127.0.0.1:19119 → VPS:127.0.0.1:9119` para o Hermes Desktop |
+| `ai.hermes.workspace` | SFTP opcional com rclone em sandbox, restrito a `~/hermes-workspace/` no IP Tailscale do Mac, TCP 19222 |
 | `ai.hermes.vps-health` | A cada hora executa o status remoto. Se ele falhar, mostra uma notificação. Fica em silêncio quando a máquina está fora da tailnet |
 
 ## 7. Configuração e credenciais
@@ -128,8 +133,14 @@ Material local: identidade age em `~/.config/hermes-vps/backup.key` (0600, ou `A
 - **Atualizações:** `unattended-upgrades` aplica as origens do Debian e do Tailscale todo dia. Quando um pacote cria `/run/reboot-required`, o host reinicia às 07:30 UTC, entre os backups das 06h e das 12h; o container volta pela política `unless-stopped` só se não estiver inibido. O Docker fica fora: muda só por decisão do operador.
 - **Firewall:** tabela `inet hermes`, carregada por `hermes-firewall.service` antes de `network-pre.target`, do Tailscale e do Docker.
   - Entrada com política drop. Aceita conexões estabelecidas, loopback, ICMP/ICMPv6, respostas DHCP/DHCPv6, TCP 22 somente pela `tailscale0` e UDP 41641.
-  - Saída e encaminhamento para a `tailscale0`: conexões novas rejeitadas, exceto DNS do MagicDNS.
+  - Saída e encaminhamento para a `tailscale0`: conexões novas rejeitadas, exceto DNS do MagicDNS e a regra opcional de encaminhamento do workspace.
   - Docker e Tailscale mantêm suas próprias cadeias, e um pacote precisa passar por todas. A unidade substitui apenas a tabela do projeto; nunca usar `flush ruleset`.
+
+### Workspace opcional
+
+`make workspace` verifica a produção e instala o LaunchAgent do Mac. A chave privada do servidor fica em `~/.config/hermes-vps/workspace/`. O cliente SFTP usa uma chave ED25519 própria em `/opt/data/credentials/mac-workspace/`, fixa a chave pública do servidor e apresenta a raiz do workspace como `/`. O agente executa `/opt/data/scripts/mac-workspace`. A skill `access` descreve o uso e as exclusões permanentes.
+
+A regra `/etc/hermes-infra/workspace-mac.nft` permite o encaminhamento da bridge da rede `hermes_default` somente ao IPv4 Tailscale do Mac na porta TCP 19222. O arquivo permanece na VPS quando outra máquina aplica a configuração. O operador executa `make workspace` de novo após troca de VPS, bridge, chave do cliente ou IP do Mac. O serviço não é ativado automaticamente pela recuperação. `make workspace-off` descarrega o LaunchAgent, retira a autorização local e remove a regra da VPS. Os documentos permanecem no Mac.
 
 ## 9. Tailscale
 
@@ -230,6 +241,7 @@ O controlador confere a confirmação novamente na ativação. A troca, o aparec
 | `logs` | Container ou journal de backup (`SERVICE=backup`, `FOLLOW=1`) |
 | `ssh` | Sessão administrativa privada |
 | `desktop` | Instala ou verifica o túnel do Hermes Desktop |
+| `workspace` / `workspace-off` | Ativa ou desativa o SFTP do workspace neste Mac e a regra na VPS |
 | `monitor` | Instala a verificação horária com notificação |
 
 Parâmetros: `HOST HOSTKEY USER TARGET BACKUP ARGS ACTIVATE FENCED REPLACE_DATA STOP FOLLOW SERVICE AGE_KEY`, exportados como valores literais.
@@ -247,8 +259,8 @@ Falhas de rede, espaço, ZIP, age ou upload preservam os backups remotos e o mar
 - Dados existentes nunca são substituídos sem `REPLACE_DATA=ID` e backup `pre-restore`.
 - O volume restaurado só é promovido após import, comparação, validação e migração sem rede.
 - `last.json` só muda após confirmação HEAD no R2.
-- O SSH só escuta pela `tailscale0`. A VPS não abre conexões novas para a tailnet, exceto o DNS.
-- O agente não tem acesso ao host, à máquina do operador, ao Docker nem às credenciais de infraestrutura.
+- O SSH só escuta pela `tailscale0`. A VPS não abre conexões novas para a tailnet, exceto o DNS e o encaminhamento opcional do workspace.
+- O agente não recebe acesso administrativo ao host, ao Docker nem às credenciais de infraestrutura. No Mac, o único acesso opcional é ao workspace.
 
 ## 19. Decisões consolidadas
 

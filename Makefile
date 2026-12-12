@@ -1,8 +1,8 @@
 .DEFAULT_GOAL := help
 .NOTPARALLEL:
-.PHONY: help setup apply update secrets backup restore recover hermes status logs ssh desktop monitor
+.PHONY: help setup apply update secrets backup restore recover hermes status logs ssh desktop workspace workspace-off monitor
 help:
-	@echo 'setup  apply  update  secrets  backup  restore  recover  hermes  status  logs  ssh  desktop  monitor'
+	@echo 'setup  apply  update  secrets  backup  restore  recover  hermes  status  logs  ssh  desktop  workspace  workspace-off  monitor'
 
 # `make recover IP` is `make recover HOST=IP`.
 ifeq (recover,$(firstword $(MAKECMDGOALS)))
@@ -31,5 +31,5 @@ setup:
 	@.venv/bin/python -m pip install --disable-pip-version-check -q -r requirements.txt
 	@.venv/bin/python host/control.py setup
 
-apply update secrets backup restore recover hermes status logs ssh desktop monitor:
+apply update secrets backup restore recover hermes status logs ssh desktop workspace workspace-off monitor:
 	@.venv/bin/python host/control.py $@
